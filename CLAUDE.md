@@ -30,8 +30,9 @@ clojure -M:repl
 
 ### Running Simulations
 ```bash
-clojure -M -m jmshelby.monopoly.simulation -g 1000  # Run 1000 games
-clojure -M -m jmshelby.monopoly.simulation -g 500 -p 3 -s 2000  # 500 games, 3 players, safety 2000
+clojure -M:sim -g 1000  # Run 1000 games
+clojure -M:sim -g 500 -p 3 -s 2000  # 500 games, 3 players, safety 2000
+clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb  # Pit player profiles against each other
 ```
 
 ## Current Implementation Status
@@ -85,13 +86,13 @@ clojure -M -m jmshelby.monopoly.simulation -g 500 -p 3 -s 2000  # 500 games, 3 p
 
 #### `init-game-state` (lines 334-368)
 Creates initial game state for a new Monopoly game.
-- **Input**: `player-count` (number of players)
+- **Input**: a player count, or a seq of player specs, one per seat (profile id like `:shark`, or `{:profile .. :function ..}`)
 - **Output**: Complete initial game state map
-- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and dumb AI by default
+- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and a `:profile`; a count gives every seat the dumb profile
 
 #### `rand-game-end-state` (lines 378-420) 
 **PRIMARY SIMULATION FUNCTION** - Runs complete games to completion with robust error handling.
-- **Input**: `players` (count), `failsafe-thresh` (max iterations, default 2000)
+- **Input**: `players` (count or player specs, as in `init-game-state`), `failsafe-thresh` (max iterations, default 2000)
 - **Output**: Final game state (completed, failed, or exception)
 - **Exception handling**: Comprehensive error capture including message, type, stack trace, iteration count, player states
 - **Failsafe protection**: Prevents infinite games with iteration limit
@@ -99,7 +100,7 @@ Creates initial game state for a new Monopoly game.
 
 #### `rand-game-state` (lines 370-376)
 Returns game state after a specific number of iterations (for testing).
-- **Input**: `players` (count), `n` (iterations to run)
+- **Input**: `players` (count or player specs), `n` (iterations to run)
 - **Output**: Game state after exactly `n` iterations
 - **Use case**: Testing specific game scenarios or mid-game analysis
 
@@ -126,7 +127,7 @@ Processes dice roll and moves current player.
 
 #### `run-simulation` (lines 36-176)
 **BATCH SIMULATION ENGINE** - Runs large numbers of games using core.async for performance.
-- **Input**: `num-games`, `num-players` (default 4), `safety-threshold` (default 1500)
+- **Input**: `num-games`, `players` (count, default 4, or player specs; specs get seats shuffled per game), `safety-threshold` (default 1500)
 - **Output**: Comprehensive statistics map
 - **Key features**: Parallel processing with backpressure, memory efficient, progress reporting
 - **Uses**: `rand-game-end-state` for each individual game
