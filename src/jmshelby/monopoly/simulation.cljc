@@ -76,6 +76,7 @@
         transactions (:transactions game-state)
         tx-count (count transactions)
         winner-id (when (= 1 (count active-players)) (:id (first active-players)))
+        winner-profile (when (= 1 (count active-players)) (:profile (first active-players)))
 
         ;; Auction analysis
         auction-initiated-txs (->> transactions (filter #(= :auction-initiated (:type %))))
@@ -91,6 +92,8 @@
         building-analysis (analyze-building-scarcity transactions)]
     {:has-winner (= 1 (count active-players))
      :winner-id winner-id
+     :winner-profile winner-profile
+     :seat-profiles (mapv :profile (:players game-state))
      :transaction-count tx-count
      :active-player-count (count active-players)
      :failed-to-complete (= :playing (:status game-state))
@@ -140,6 +143,32 @@
                           (map (fn [[winner-id games]]
                                  [winner-id (count games)]))
                           (sort-by second >))
+
+        ;; Win rate by player profile. A profile can sit in more than
+        ;; one seat, so the fair share is seats / players-per-game.
+        ;; A win is split evenly across that profile's seats in the
+        ;; game, so each game adds exactly one win to its profile and
+        ;; per-seat win rates stay comparable between profiles.
+        profile-stats (->> results
+                           (mapcat (fn [r]
+                                     (let [seats (:seat-profiles r)
+                                           n     (count seats)]
+                                       (map (fn [p] {:profile p
+                                                     :fair    (if (pos? n) (/ 1.0 n) 0)
+                                                     :won     (if (= p (:winner-profile r)) (/ 1.0 (count (filter #{p} seats))) 0)})
+                                            seats))))
+                           (group-by :profile)
+                           (map (fn [[profile rows]]
+                                  (let [seats (count rows)
+                                        wins  (reduce + (map :won rows))
+                                        fair  (reduce + (map :fair rows))]
+                                    {:profile      profile
+                                     :seats        seats
+                                     :wins         (Math/round (double wins))
+                                     :win-rate     (if (pos? seats) (* 100.0 (/ wins seats)) 0.0)
+                                     :fair-rate    (if (pos? seats) (* 100.0 (/ fair seats)) 0.0)
+                                     :vs-fair      (if (pos? fair) (/ wins fair) 0.0)})))
+                           (sort-by :win-rate >))
 
         ;; Transaction count statistics for winning games
         winning-tx-counts (->> games-with-winner (map :transaction-count))
@@ -214,6 +243,7 @@
      :exception-messages exception-messages
 
      :winner-distribution winner-stats
+     :profile-stats profile-stats
      :winner-percentages (->> winner-stats
                               (map (fn [[winner-id count-wins]]
                                      [winner-id (* 100.0 (/ count-wins
@@ -292,10 +322,15 @@
 ;; TODO - need params to affect channel buffers
 (defn run-simulation
   "Run a large number of game simulations using core.async pipeline for memory efficiency.
-   Returns a channel that will yield individual game analysis results."
+   Returns a channel that will yield individual game analysis results.
+
+   `players` is either a player count (every seat plays the default
+   profile) or a seq of player specs (see core/init-game-state). With
+   specs, seat order is shuffled for every game so no profile gets a
+   lasting first-move advantage."
   ([num-games] (run-simulation num-games 4 1500))
-  ([num-games num-players] (run-simulation num-games num-players 1500))
-  ([num-games num-players safety-threshold]
+  ([num-games players] (run-simulation num-games players 1500))
+  ([num-games players safety-threshold]
    (let [parallelism #?(:clj (+ 2 (* 2 (.. Runtime getRuntime availableProcessors)))
                         :cljs 4) ; Reasonable default for JavaScript
 
@@ -304,8 +339,9 @@
          output-ch (async/chan)   ; Buffer for results
 
          ;; Function that processes a single game
-         process-game (fn [game-num]
-                        (let [game-state (core/rand-game-end-state num-players safety-threshold)]
+         process-game (fn [_game-num]
+                        (let [seats      (if (number? players) players (shuffle players))
+                              game-state (core/rand-game-end-state seats safety-threshold)]
                           ;; Extract minimal stats and let GC clean up the full game state
                           (analyze-game-outcome game-state)))]
 

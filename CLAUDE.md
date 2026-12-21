@@ -30,8 +30,9 @@ clojure -M:repl
 
 ### Running Simulations
 ```bash
-clojure -M -m jmshelby.monopoly.simulation -g 1000  # Run 1000 games
-clojure -M -m jmshelby.monopoly.simulation -g 500 -p 3 -s 2000  # 500 games, 3 players, safety 2000
+clojure -M:sim -g 1000  # Run 1000 games
+clojure -M:sim -g 500 -p 3 -s 2000  # 500 games, 3 players, safety 2000
+clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb  # Pit player profiles against each other
 ```
 
 ## Current Implementation Status
@@ -77,46 +78,46 @@ clojure -M -m jmshelby.monopoly.simulation -g 500 -p 3 -s 2000  # 500 games, 3 p
 ## Key Files to Understand
 
 ### Core Game Logic
-- `core.clj:14-50` - Game state schema and structure
+- `core.cljc` `init-game-state` - Game state schema and structure
 - `player.clj` - Player action handlers
 - `definitions.clj` - Board layout and property definitions
 
 ### Critical Game Execution Functions in core.clj
 
-#### `init-game-state` (lines 334-368)
+#### `init-game-state` (core.cljc, line 314)
 Creates initial game state for a new Monopoly game.
-- **Input**: `player-count` (number of players)
+- **Input**: a player count, or a seq of player specs, one per seat (profile id like `:shark`, or `{:profile .. :function ..}`)
 - **Output**: Complete initial game state map
-- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and dumb AI by default
+- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and a `:profile`; a count gives every seat the dumb profile
 
-#### `rand-game-end-state` (lines 378-420) 
+#### `rand-game-end-state` (core.cljc, line 352)
 **PRIMARY SIMULATION FUNCTION** - Runs complete games to completion with robust error handling.
-- **Input**: `players` (count), `failsafe-thresh` (max iterations, default 2000)
+- **Input**: `players` (count or player specs, as in `init-game-state`), `failsafe-thresh` (max iterations, default 2000)
 - **Output**: Final game state (completed, failed, or exception)
 - **Exception handling**: Comprehensive error capture including message, type, stack trace, iteration count, player states
 - **Failsafe protection**: Prevents infinite games with iteration limit
 - **Returns special keys**: `:exception` for errors, `:failsafe-stop` for timeouts
 
-#### `rand-game-state` (lines 370-376)
+#### `rand-game-state` (core.cljc, line 343)
 Returns game state after a specific number of iterations (for testing).
-- **Input**: `players` (count), `n` (iterations to run)
+- **Input**: `players` (count or player specs), `n` (iterations to run)
 - **Output**: Game state after exactly `n` iterations
 - **Use case**: Testing specific game scenarios or mid-game analysis
 
-#### `advance-board` (lines 201-330)
+#### `advance-board` (core.cljc, line 158)
 **CORE GAME ENGINE** - Advances game by exactly one turn/action.
 - **Input**: Current game state
 - **Output**: Updated game state after one player action
 - **Key logic**: Game completion checks, player AI decision calls, action dispatch, turn management
 - **Action types**: `:done`, `:roll`, `:buy-house`, `:sell-house`, `:mortgage-property`, `:unmortgage-property`, `:trade-proposal`, jail actions
 
-#### `move-to-cell` (lines 73-166)
+#### `move-to-cell` (core.cljc, line 15)
 Moves current player to specific cell and applies all effects.
 - **Input**: `game-state`, `new-cell` (destination), `driver` (reason), optional `allowance?`
 - **Output**: Updated game state after move and cell effects
 - **Key effects**: GO allowance ($200), rent collection, taxes, card draws, property options
 
-#### `apply-dice-roll` (lines 168-199)
+#### `apply-dice-roll` (core.cljc, line 128)
 Processes dice roll and moves current player.
 - **Input**: `game-state`, `new-roll` (dice vector)
 - **Output**: Updated game state after roll effects
@@ -124,20 +125,20 @@ Processes dice roll and moves current player.
 
 ### Game Simulation System (simulation.clj)
 
-#### `run-simulation` (lines 36-176)
+#### `run-simulation` (simulation.cljc, line 323)
 **BATCH SIMULATION ENGINE** - Runs large numbers of games using core.async for performance.
-- **Input**: `num-games`, `num-players` (default 4), `safety-threshold` (default 1500)
+- **Input**: `num-games`, `players` (count, default 4, or player specs; specs get seats shuffled per game), `safety-threshold` (default 1500)
 - **Output**: Comprehensive statistics map
 - **Key features**: Parallel processing with backpressure, memory efficient, progress reporting
 - **Uses**: `rand-game-end-state` for each individual game
 
-#### `analyze-game-outcome` (lines 8-34)
+#### `analyze-game-outcome` (simulation.cljc, line 72)
 Analyzes individual game results and extracts statistics.
 - **Input**: Single game state from `rand-game-end-state`
 - **Output**: Statistics map with winner, transaction counts, auction data, exception status
 - **Exception tracking**: Checks `:exception` key and extracts error message
 
-#### `print-simulation-results` (lines 188-280)
+#### `print-simulation-results` (simulation/output.cljc, line 6)
 Displays comprehensive simulation report including exception details.
 - **Exception reporting**: Shows count/percentage of games with exceptions
 - **Exception breakdown**: Lists each unique exception message with frequency
@@ -168,13 +169,13 @@ The deferred effects system implements special Monopoly cards that modify rent c
  :card.rent/multiplier 2}
 ```
 
-**Function Creation** (`cards.clj:245-260`):
+**Function Creation** (`cards.cljc`, around line 249):
 Cards create rent adjustment functions using a simple `cond` expression:
 - `:card.rent/dice-multiplier` → Creates function that replaces rent with `multiplier × new_dice_roll`
 - `:card.rent/multiplier` → Creates function that multiplies existing rent by fixed amount
 - Default → Uses `identity` function (no change)
 
-**Application** (`core.clj:141`):
+**Application** (`core.cljc`, line 83):
 The move-to-cell function applies the adjustment: `(rent-adjustment rent)` before payment processing.
 
 ### Design Benefits
@@ -198,6 +199,29 @@ See `players/dumb.clj` for example AI implementation. Players need to implement 
 - Bankruptcy fund-raising (house selling, property mortgaging)
 - Building purchases
 - **Proactive property management** (house selling, mortgaging, unmortgaging)
+
+### Player Profiles
+Built-in profiles live in `players/` and are listed, in display order, in `players/registry.cljc` (id, label, description, difficulty, decide fn). UIs such as the web app read the registry.
+- `dumb` - original test player (default when a game is created from a player count)
+- `cautious` - easy: big cash cushion, never proposes trades
+- `impulsive` - easy: buys everything, overbids, random trade offers (uses `rand`)
+- `railroad-baron` - experimental: hoards railroads/utilities and cash
+- `shark` - hard: monopoly-driven valuation, trades for groups, builds to 3 houses
+
+Shared helpers (lookups, monopoly checks, landing weights, a raise-funds fallback that never throws while assets remain, trade valuation and dedup) are in `players/common.cljc`.
+
+Creating games with profiles:
+```clojure
+(core/init-game-state [:shark :dumb :cautious])        ;; one spec per seat
+(core/init-game-state [{:function my-decide} :shark])  ;; custom fn -> :profile :custom
+(core/rand-game-end-state [:shark :dumb :dumb :dumb] 1500)
+```
+Each player carries a `:profile` key. Bulk simulations shuffle seats per game and report win rate by profile:
+```bash
+clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb
+```
+
+To add a profile: write `players/<name>.cljc` with a `decide` fn that handles every method (`:take-turn`, `:property-option`, `:auction-bid`, `:trade-proposal`, `:raise-funds`, `:acquisition`), add it to the registry, add unit tests (opponents via `players/test_helpers.clj` stubs, not dumb), and add it to a lineup in `players/profiles_robustness_test.clj`.
 
 ### Performance Notes
 - Dumb player includes caching optimizations for property lookups
