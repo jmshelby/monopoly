@@ -9,7 +9,7 @@
   (let [{:keys [total-games duration-seconds games-per-second
                 games-with-winner games-without-winner winner-percentage
                 failsafe-games exception-games exception-messages
-                winner-distribution winner-percentages
+                winner-distribution winner-percentages profile-stats
                 transaction-stats failsafe-transaction-stats incomplete-game-breakdown
                 games-with-auctions auction-occurrence-rate total-auctions-initiated total-auctions-completed
                 total-auctions-passed total-purchases avg-auctions-initiated-per-game avg-auctions-completed-per-game
@@ -61,6 +61,14 @@
       (doseq [[winner-id count] winner-distribution]
         (let [percentage (* 100.0 (/ count games-with-winner))]
           (printf "   Player %s: %d wins (%.1f%%)\n" winner-id count percentage)))
+      (println))
+
+    ;; Win rate by player profile - only interesting with more than one profile
+    (when (< 1 (count profile-stats))
+      (println "🧠 WINS BY PLAYER PROFILE (per seat)")
+      (doseq [{:keys [profile seats wins win-rate fair-rate vs-fair]} profile-stats]
+        (printf "   %-16s %5d seats  %5d wins  %5.1f%% win rate  (fair %4.1f%%, %.2fx)\n"
+                (name profile) seats wins win-rate fair-rate (double vs-fair)))
       (println))
 
     ;; Transaction Statistics

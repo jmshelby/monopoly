@@ -8,7 +8,7 @@
             [jmshelby.monopoly.trade :as trade]
             [jmshelby.monopoly.player :as player]
             [jmshelby.monopoly.definitions :as defs]
-            [jmshelby.monopoly.players.dumb :as dumb-player]
+            [jmshelby.monopoly.players.registry :as registry]
             [jmshelby.monopoly.analysis :as analysis]))
 
 ;; Special function to core
@@ -293,25 +293,39 @@
 
 ;; ===============================
 
+(defn- player-spec->player
+  "Normalize one player spec into starting player state. A spec is
+  either a profile id keyword (see players.registry), or a map with
+  :profile and/or :function (a custom decide fn)."
+  [id spec]
+  (let [{:keys [profile function]
+         :as   m} (if (map? spec) spec {:profile spec})
+        profile   (or profile (if function :custom registry/default-profile))]
+    (merge (dissoc m :profile :function)
+           {:id             id
+            :profile        profile
+            :function       (or function (registry/decide-fn profile))
+            :status         :playing
+            :cash           1500
+            :cell-residency 0 ;; All starting on "Go"
+            :cards          #{}
+            :properties     {}})))
+
 (defn init-game-state
-  ;; Very early version of this function,
-  ;; just creates n # of simple players
-  [player-count]
-  (let [;; Define initial player state
-        players
-        (->> (range 65 (+ player-count 65))
-             (map char)
-             (map str)
-             (map (partial hash-map :id))
-             ;; Add starting state values
-             (map #(assoc %
-                          :function dumb-player/decide
-                          :status :playing
-                          :cash 1500
-                          :cell-residency 0 ;; All starting on "Go"
-                          :cards #{}
-                          :properties {}))
-             vec)]
+  "Create a new game state. Takes either a player count (every
+  seat plays the default profile), or a sequence of player specs,
+  one per seat: profile id keywords like :shark, or maps with
+  :profile and/or :function (a custom decide fn)."
+  [players-or-count]
+  (let [specs   (if (number? players-or-count)
+                  (repeat players-or-count registry/default-profile)
+                  players-or-count)
+        ;; Seat ids are "A", "B", "C", ...
+        players (->> specs
+                     (map-indexed (fn [idx spec]
+                                    (player-spec->player
+                                     (str (char (+ 65 idx))) spec)))
+                     vec)]
     ;; Define initial game state
     {:status       :playing
      :players      players
@@ -327,7 +341,8 @@
                     :make-requisite-payment player/make-requisite-payment}}))
 
 (defn rand-game-state
-  "Return a game state, with # of given players, as of the given, nth iteration"
+  "Return a game state, with the given players (a count or a seq of
+  player specs, see init-game-state), as of the given, nth iteration"
   [players n]
   (->> (init-game-state players)
        (iterate advance-board)
@@ -335,7 +350,8 @@
        last))
 
 (defn rand-game-end-state
-  "Return a new, random, completed game state, with # of given players.
+  "Return a new, random, completed game state, with the given players
+  (a count or a seq of player specs, see init-game-state).
   If an exception occurs during game simulation, returns the last valid
   game state with exception details added under :exception key."
   ([players] (rand-game-end-state players 2000))

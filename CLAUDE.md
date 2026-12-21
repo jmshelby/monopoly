@@ -199,6 +199,29 @@ See `players/dumb.clj` for example AI implementation. Players need to implement 
 - Building purchases
 - **Proactive property management** (house selling, mortgaging, unmortgaging)
 
+### Player Profiles
+Built-in profiles live in `players/` and are listed, in display order, in `players/registry.cljc` (id, label, description, difficulty, decide fn). UIs such as the web app read the registry.
+- `dumb` - original test player (default when a game is created from a player count)
+- `cautious` - easy: big cash cushion, never proposes trades
+- `impulsive` - easy: buys everything, overbids, random trade offers (uses `rand`)
+- `railroad-baron` - experimental: hoards railroads/utilities and cash
+- `shark` - hard: monopoly-driven valuation, trades for groups, builds to 3 houses
+
+Shared helpers (lookups, monopoly checks, landing weights, a raise-funds fallback that never throws while assets remain, trade valuation and dedup) are in `players/common.cljc`.
+
+Creating games with profiles:
+```clojure
+(core/init-game-state [:shark :dumb :cautious])        ;; one spec per seat
+(core/init-game-state [{:function my-decide} :shark])  ;; custom fn -> :profile :custom
+(core/rand-game-end-state [:shark :dumb :dumb :dumb] 1500)
+```
+Each player carries a `:profile` key. Bulk simulations shuffle seats per game and report win rate by profile:
+```bash
+clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb
+```
+
+To add a profile: write `players/<name>.cljc` with a `decide` fn that handles every method (`:take-turn`, `:property-option`, `:auction-bid`, `:trade-proposal`, `:raise-funds`, `:acquisition`), add it to the registry, add unit tests (opponents via `players/test_helpers.clj` stubs, not dumb), and add it to a lineup in `players/profiles_robustness_test.clj`.
+
 ### Performance Notes
 - Dumb player includes caching optimizations for property lookups
 - Pre-computes action candidates to reduce decision overhead
