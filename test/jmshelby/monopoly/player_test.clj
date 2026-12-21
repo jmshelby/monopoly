@@ -2,8 +2,7 @@
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.player :as player]
             [jmshelby.monopoly.core :as core]
-            [jmshelby.monopoly.util :as util]
-            [jmshelby.monopoly.players.dumb :as dumb]))
+            [jmshelby.monopoly.util :as util]))
 
 (deftest test-bankruptcy-workflow
   "Test bankruptcy workflow integration"

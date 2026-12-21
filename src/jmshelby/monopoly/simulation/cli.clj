@@ -47,7 +47,7 @@
         "  simulation -g 1000                   # 1000 games with defaults"
         "  simulation -g 500 -p 3 -s 2000      # 500 games, 3 players, safety 2000"
         "  simulation --games 2000 --players 6  # 2000 games, 6 players"
-        "  simulation -g 1000 -P shark,dumb,dumb,dumb  # pit profiles against each other"
+        "  simulation -g 1000 -P shark,steady,steady,steady  # pit profiles against each other"
         ""]
        (clojure.string/join \newline)))
 

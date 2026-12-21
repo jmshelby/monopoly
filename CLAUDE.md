@@ -5,14 +5,14 @@ This is a Clojure-based Monopoly game engine with a pluggable player API. The pr
 
 ## Project Structure
 - `src/jmshelby/monopoly/` - Main source code
-  - `core.clj` - Game engine and state management
-  - `definitions.clj` - Board and property definitions
-  - `player.clj` - Player logic and actions
-  - `cards.clj` - Card deck and effects
-  - `trade.clj` - Trading and proposal system
-  - `util.clj` - Utility functions
-  - `players/dumb.clj` - Example AI player implementation
-- `simulation.clj` - Game simulation and batch analysis
+  - `core.cljc` - Game engine and state management
+  - `definitions.cljc` - Board and property definitions
+  - `player.cljc` - Player logic and actions
+  - `cards.cljc` - Card deck and effects
+  - `trade.cljc` - Trading and proposal system
+  - `util.cljc` - Utility functions
+  - `players/steady.cljc` - Original AI player (the default profile)
+- `simulation.cljc` - Game simulation and batch analysis
 - `test/` - Test files mirroring source structure
 - `deps.edn` - Clojure dependencies and aliases
 
@@ -32,7 +32,7 @@ clojure -M:repl
 ```bash
 clojure -M:sim -g 1000  # Run 1000 games
 clojure -M:sim -g 500 -p 3 -s 2000  # 500 games, 3 players, safety 2000
-clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb  # Pit player profiles against each other
+clojure -M:sim -g 1000 -P shark,steady,steady,steady  # Pit player profiles against each other
 ```
 
 ## Current Implementation Status
@@ -79,16 +79,16 @@ clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb  # Pit player profiles against ea
 
 ### Core Game Logic
 - `core.cljc` `init-game-state` - Game state schema and structure
-- `player.clj` - Player action handlers
-- `definitions.clj` - Board layout and property definitions
+- `player.cljc` - Player action handlers
+- `definitions.cljc` - Board layout and property definitions
 
-### Critical Game Execution Functions in core.clj
+### Critical Game Execution Functions in core.cljc
 
 #### `init-game-state` (core.cljc, line 314)
 Creates initial game state for a new Monopoly game.
 - **Input**: a player count, or a seq of player specs, one per seat (profile id like `:shark`, or `{:profile .. :function ..}`)
 - **Output**: Complete initial game state map
-- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and a `:profile`; a count gives every seat the dumb profile
+- **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and a `:profile`; a count gives every seat the steady profile
 
 #### `rand-game-end-state` (core.cljc, line 352)
 **PRIMARY SIMULATION FUNCTION** - Runs complete games to completion with robust error handling.
@@ -123,7 +123,7 @@ Processes dice roll and moves current player.
 - **Output**: Updated game state after roll effects
 - **Key logic**: Jail on 3rd double, board wrapping, delegates to `move-to-cell`
 
-### Game Simulation System (simulation.clj)
+### Game Simulation System (simulation.cljc)
 
 #### `run-simulation` (simulation.cljc, line 323)
 **BATCH SIMULATION ENGINE** - Runs large numbers of games using core.async for performance.
@@ -147,7 +147,7 @@ Displays comprehensive simulation report including exception details.
 ### Testing
 - All test files follow the same namespace structure as source
 - Tests use `cognitect.test-runner`
-- **IMPORTANT**: Tests should NOT depend on or rely on the dumb player logic (`players/dumb.clj`) unless the test is specifically testing the dumb player itself. Use dedicated test player functions with predictable, controlled behavior for testing game mechanics.
+- **IMPORTANT**: Tests should NOT depend on or rely on the steady player logic (`players/steady.cljc`) or any other AI profile unless the test is specifically testing that profile. Use dedicated test player functions with predictable, controlled behavior for testing game mechanics.
 
 ## Deferred Effects Cards Architecture
 
@@ -156,7 +156,7 @@ The deferred effects system implements special Monopoly cards that modify rent c
 
 ### Key Components
 
-**Card Format** (`definitions.clj`):
+**Card Format** (`definitions.cljc`):
 ```clojure
 ;; Utility card - 10x dice multiplier
 {:card/effect :move
@@ -192,7 +192,7 @@ The move-to-cell function applies the adjustment: `(rent-adjustment rent)` befor
 - Current branch: `correct-bankrupt-logic` - working on bankruptcy mechanics
 
 ## AI Player Development
-See `players/dumb.clj` for example AI implementation. Players need to implement decision functions for:
+See `players/steady.cljc` for an example AI implementation. Players need to implement decision functions for:
 - Property purchases
 - Trading proposals
 - Auction bidding (evaluates property value, cash reserves, and affordability)
@@ -202,7 +202,7 @@ See `players/dumb.clj` for example AI implementation. Players need to implement 
 
 ### Player Profiles
 Built-in profiles live in `players/` and are listed, in display order, in `players/registry.cljc` (id, label, description, difficulty, decide fn). UIs such as the web app read the registry.
-- `dumb` - original test player (default when a game is created from a player count)
+- `steady` - medium: the original player; buys everything, builds right away with little reserve, simple monopoly trades (default when a game is created from a player count)
 - `cautious` - easy: big cash cushion, never proposes trades
 - `impulsive` - easy: buys everything, overbids, random trade offers (uses `rand`)
 - `railroad-baron` - experimental: hoards railroads/utilities and cash
@@ -212,19 +212,19 @@ Shared helpers (lookups, monopoly checks, landing weights, a raise-funds fallbac
 
 Creating games with profiles:
 ```clojure
-(core/init-game-state [:shark :dumb :cautious])        ;; one spec per seat
+(core/init-game-state [:shark :steady :cautious])        ;; one spec per seat
 (core/init-game-state [{:function my-decide} :shark])  ;; custom fn -> :profile :custom
-(core/rand-game-end-state [:shark :dumb :dumb :dumb] 1500)
+(core/rand-game-end-state [:shark :steady :steady :steady] 1500)
 ```
 Each player carries a `:profile` key. Bulk simulations shuffle seats per game and report win rate by profile:
 ```bash
-clojure -M:sim -g 1000 -P shark,dumb,dumb,dumb
+clojure -M:sim -g 1000 -P shark,steady,steady,steady
 ```
 
-To add a profile: write `players/<name>.cljc` with a `decide` fn that handles every method (`:take-turn`, `:property-option`, `:auction-bid`, `:trade-proposal`, `:raise-funds`, `:acquisition`), add it to the registry, add unit tests (opponents via `players/test_helpers.clj` stubs, not dumb), and add it to a lineup in `players/profiles_robustness_test.clj`.
+To add a profile: write `players/<name>.cljc` with a `decide` fn that handles every method (`:take-turn`, `:property-option`, `:auction-bid`, `:trade-proposal`, `:raise-funds`, `:acquisition`), add it to the registry, add unit tests (opponents via `players/test_helpers.clj` stubs, not another profile), and add it to a lineup in `players/profiles_robustness_test.clj`.
 
 ### Performance Notes
-- Dumb player includes caching optimizations for property lookups
+- Steady player includes caching optimizations for property lookups
 - Pre-computes action candidates to reduce decision overhead
 - Proactive selling/mortgaging currently commented out in normal turns (retained for bankruptcy)
 

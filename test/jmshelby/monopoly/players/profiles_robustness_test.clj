@@ -1,6 +1,7 @@
 (ns jmshelby.monopoly.players.profiles-robustness-test
-  "Plays whole games with the built-in profiles (not the dumb
-  test player) to catch invalid actions and endless loops."
+  "Plays whole games with the built-in profiles (steady, the
+  default, is covered elsewhere) to catch invalid actions and
+  endless loops."
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.core :as core]))
 
