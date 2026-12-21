@@ -131,7 +131,12 @@
       (exit (if ok? 0 1) exit-message)
       (let [{:keys [games players profiles safety]} options
             players (or profiles players)]
-        (printf "Configuration: %d games, %d players, safety threshold %d\n" games (if (number? players) players (count players)) safety)
+        (printf "Configuration: %d games, %s, safety threshold %d\n"
+                games
+                (if (number? players)
+                  (str players " players")
+                  (str "profiles " (clojure.string/join "," (map name players))))
+                safety)
         (println)
         ;; run-and-print-simulation now blocks internally
         (run-and-print-simulation games players safety)))))

@@ -146,6 +146,9 @@
 
         ;; Win rate by player profile. A profile can sit in more than
         ;; one seat, so the fair share is seats / players-per-game.
+        ;; A win is split evenly across that profile's seats in the
+        ;; game, so each game adds exactly one win to its profile and
+        ;; per-seat win rates stay comparable between profiles.
         profile-stats (->> results
                            (mapcat (fn [r]
                                      (let [seats (:seat-profiles r)

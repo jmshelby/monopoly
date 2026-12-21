@@ -57,7 +57,9 @@
 
     ;; Winner Distribution
     (when (seq winner-distribution)
-      (println "🏆 WINNER DISTRIBUTION")
+      (println (if (< 1 (count profile-stats))
+                 "🏆 WINNER DISTRIBUTION (by seat id; seats are shuffled per game, see profiles below)"
+                 "🏆 WINNER DISTRIBUTION"))
       (doseq [[winner-id count] winner-distribution]
         (let [percentage (* 100.0 (/ count games-with-winner))]
           (printf "   Player %s: %d wins (%.1f%%)\n" winner-id count percentage)))
