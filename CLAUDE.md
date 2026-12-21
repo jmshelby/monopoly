@@ -212,7 +212,7 @@ Shared helpers (lookups, monopoly checks, landing weights, a raise-funds fallbac
 
 Creating games with profiles:
 ```clojure
-(core/init-game-state [:shark :steady :cautious])        ;; one spec per seat
+(core/init-game-state [:shark :steady :cautious])      ;; one spec per seat
 (core/init-game-state [{:function my-decide} :shark])  ;; custom fn -> :profile :custom
 (core/rand-game-end-state [:shark :steady :steady :steady] 1500)
 ```
