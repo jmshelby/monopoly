@@ -2,18 +2,18 @@
   "The built-in player profiles, in display order. Each entry
   has an id, a label and description for UIs, a difficulty, and
   the decide function the engine calls for that player."
-  (:require [jmshelby.monopoly.players.dumb :as dumb]
+  (:require [jmshelby.monopoly.players.steady :as steady]
             [jmshelby.monopoly.players.cautious :as cautious]
             [jmshelby.monopoly.players.impulsive :as impulsive]
             [jmshelby.monopoly.players.railroad-baron :as railroad-baron]
             [jmshelby.monopoly.players.shark :as shark]))
 
 (def profiles
-  [{:id          :dumb
-    :label       "Dumb"
+  [{:id          :steady
+    :label       "Steady"
     :difficulty  :medium
-    :description "The original test player. Buys everything, builds with almost no reserve, and makes simple trades for monopolies."
-    :decide      dumb/decide}
+    :description "The original all-rounder. Buys everything, builds right away with little reserve, and makes simple trades for monopolies."
+    :decide      steady/decide}
    {:id          :cautious
     :label       "Cautious"
     :difficulty  :easy
@@ -38,7 +38,7 @@
 (def by-id
   (into {} (map (juxt :id identity) profiles)))
 
-(def default-profile :dumb)
+(def default-profile :steady)
 
 (defn decide-fn
   "Decide function for a profile id. Throws on an unknown id."

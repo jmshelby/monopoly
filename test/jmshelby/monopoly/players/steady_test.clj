@@ -1,8 +1,8 @@
-(ns jmshelby.monopoly.players.dumb-test
+(ns jmshelby.monopoly.players.steady-test
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.core :as core]
             [jmshelby.monopoly.util :as util]
-            [jmshelby.monopoly.players.dumb :as dumb-player]))
+            [jmshelby.monopoly.players.steady :as steady]))
 
 (deftest trade-side-value
   (testing "fn trade-side-value"
@@ -24,7 +24,7 @@
                                           [name {:status      status
                                                  :house-count 0}]))
                                    (into {}))))]
-               (dumb-player/trade-side-value board player side))))]
+               (steady/trade-side-value board player side))))]
       (testing "- general"
         (is (= 0 (test-it {}))
             "No keys included -> 0"))
@@ -145,7 +145,7 @@
 ;; TODO - Could probably add a couple of cases from above
 (deftest proposal-benefit
   (let [state   (core/init-game-state 4)
-        test-it (partial dumb-player/proposal-benefit state)]
+        test-it (partial steady/proposal-benefit state)]
     (testing "fn proposal-benefit"
 
       (is (= 7/4 (test-it
@@ -169,7 +169,7 @@
                          (assoc-in [:players 1 :cash] 100)
                          (assoc-in [:players 1 :properties] {}))
           player-b   (get-in game-state [:players 1])
-          proposal   (dumb-player/proposal? game-state player-b)]
+          proposal   (steady/proposal? game-state player-b)]
 
       ;; Should not create a proposal when player has nothing to offer
       (is (nil? proposal) "Should not create empty trade proposals")
@@ -182,7 +182,7 @@
                               (filter #(zero? (:house-count %)))
                               (remove #(:group-monopoly? %)))
             target-prop  (first target-props)
-            sacrifice    (dumb-player/find-proposable-properties
+            sacrifice    (steady/find-proposable-properties
                           game-state player-b
                           (-> target-prop :def :price))]
 

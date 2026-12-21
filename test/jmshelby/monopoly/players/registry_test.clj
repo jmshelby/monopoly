@@ -13,7 +13,7 @@
       (is (fn? (:decide p)))))
   (testing "ids are unique and include the new profiles"
     (is (= (count registry/profiles) (count registry/by-id)))
-    (is (every? registry/by-id [:dumb :cautious :impulsive :railroad-baron :shark])))
+    (is (every? registry/by-id [:steady :cautious :impulsive :railroad-baron :shark])))
   (testing "unknown ids throw"
     (is (thrown? clojure.lang.ExceptionInfo (registry/decide-fn :nope)))))
 
