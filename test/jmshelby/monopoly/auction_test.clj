@@ -2,8 +2,7 @@
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.core :as core]
             [jmshelby.monopoly.util :as util]
-            [jmshelby.monopoly.player :as player]
-            [jmshelby.monopoly.players.dumb :as dumb]))
+            [jmshelby.monopoly.player :as player]))
 
 (defn test-player-function
   "Test player function that makes predictable decisions for testing"

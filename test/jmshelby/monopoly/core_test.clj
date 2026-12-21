@@ -106,7 +106,7 @@
 
   (deftest sell-house-action-integration-test
     (testing "sell-house action integrates with core game engine"
-    ;; Test the action dispatch logic from advance-board without relying on dumb player
+      ;; Test the action dispatch logic from advance-board without relying on an AI player profile
       (let [initial-state (-> (c/init-game-state 2)
                             ;; Give current player monopoly with houses
                               (assoc-in [:players 0 :properties :mediterranean-ave] {:status :paid :house-count 2})
