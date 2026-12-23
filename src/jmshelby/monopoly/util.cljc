@@ -1093,6 +1093,17 @@
                     :property property-name
                     :proceeds mortgage-price}))))
 
+(defn unmortgage-cost
+  "Cost to lift a mortgage: 110% of the mortgage value, rounded up.
+  Integer math, so it's exact (and identical) in CLJ and CLJS."
+  [mortgage]
+  (quot (+ (* mortgage 11) 9) 10))
+
+(defn mortgage-interest-fee
+  "10% interest on a mortgage value, rounded up (integer math)"
+  [mortgage]
+  (quot (+ mortgage 9) 10))
+
 (defn apply-property-unmortgage
   "Given a game-state, player, and a property, apply the unmortgaging
   of said property for the specified player. Validates and throws
@@ -1104,8 +1115,7 @@
         property       (->> game-state :board :properties
                             (filter #(= property-name (:name %)))
                             first)
-        unmortgage-price #?(:clj (-> property :mortgage (* 1.1) Math/ceil int)
-                            :cljs (-> property :mortgage (* 1.1) js/Math.ceil int))
+        unmortgage-price (unmortgage-cost (:mortgage property))
         prop-state       (get-in player [:properties property-name])]
 
     ;; Validate - make sure they own it
@@ -1174,7 +1184,6 @@
                  (let [property (->> game-state :board :properties
                                      (filter #(= prop-name (:name %)))
                                      first)
-                       unmortgage-cost #?(:clj (-> property :mortgage (* 1.1) Math/ceil int)
-                                          :cljs (-> property :mortgage (* 1.1) js/Math.ceil int))]
-                   (>= (:cash player) unmortgage-cost))))
+                       cost     (unmortgage-cost (:mortgage property))]
+                   (>= (:cash player) cost))))
          boolean)))

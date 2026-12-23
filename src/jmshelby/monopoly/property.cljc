@@ -23,10 +23,8 @@
                                     mortgage-val (:mortgage prop)]
                                 [prop-name (assoc prop
                                                   :mortgage-value mortgage-val
-                                                  :unmortgage-cost #?(:clj (-> mortgage-val (* 1.1) Math/ceil int)
-                                                                      :cljs (-> mortgage-val (* 1.1) js/Math.ceil int))
-                                                  :interest-fee #?(:clj (-> mortgage-val (* 0.1) Math/ceil int)
-                                                                   :cljs (-> mortgage-val (* 0.1) js/Math.ceil int)))]))
+                                                  :unmortgage-cost (util/unmortgage-cost mortgage-val)
+                                                  :interest-fee (util/mortgage-interest-fee mortgage-val))]))
                             prop-names))}
 
         ;; Invoke player decision
