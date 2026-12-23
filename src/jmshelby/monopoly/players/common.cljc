@@ -33,10 +33,10 @@
        set))
 
 (defn unmortgage-cost
-  "Cost to lift a mortgage, matching the engine (110%, rounded up)"
+  "Cost to lift a mortgage (110%, rounded up). Delegates to the
+  engine's util/unmortgage-cost so the two can't drift apart."
   [pdef]
-  #?(:clj  (-> pdef :mortgage (* 1.1) Math/ceil int)
-     :cljs (-> pdef :mortgage (* 1.1) js/Math.ceil int)))
+  (util/unmortgage-cost (:mortgage pdef)))
 
 (defn opponents
   "Other players still in the game"

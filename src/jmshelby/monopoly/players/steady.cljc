@@ -316,10 +316,7 @@
             unmortgage-candidates (when (-> params :actions-available :unmortgage-property)
                                     (->> owned-props
                                          (filter #(= :mortgaged (:status %)))
-                                         (filter #(let [property (-> % :def)
-                                                        unmortgage-cost #?(:clj (-> property :mortgage (* 1.1) Math/ceil int)
-                                                                           :cljs (-> property :mortgage (* 1.1) js/Math.ceil int))]
-                                                    (>= cash unmortgage-cost)))
+                                         (filter #(>= cash (util/unmortgage-cost (-> % :def :mortgage))))
                                          (sort-by #(-> % :def :mortgage))))
             ;; Pre-compute properties that we could mortgage, if needed
             ;; NOTE - commenting this out now, need to determine if it's necessary

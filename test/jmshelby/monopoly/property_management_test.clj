@@ -164,8 +164,8 @@
       ;; Verify the sequence completed successfully
       (is (= 1 (get-in final-player [:properties :mediterranean-ave :house-count])))
       (is (= :paid (get-in final-player [:properties :oriental-ave :status])))
-      ;; Cash flow: 1000 + 25 (house) + 50 (mortgage) - 56 (unmortgage) = 1019
-      (is (= 1019 (:cash final-player)))
+      ;; Cash flow: 1000 + 25 (house) + 50 (mortgage) - 55 (unmortgage) = 1020
+      (is (= 1020 (:cash final-player)))
       ;; Should have 3 transactions
       (is (= 3 (count (:transactions after-unmortgage)))))))
 
@@ -226,8 +226,8 @@
         ;; Verify final state is consistent
         (is (= 3 (get-in final-player [:properties :mediterranean-ave :house-count])))
         (is (= :paid (get-in final-player [:properties :oriental-ave :status])))
-        ;; Cash calculations: 1000 + 25 (house sale) + 50 (Oriental mortgage) - 56 (unmortgage ceil(110% of 50))
-        (is (= 1019 (:cash final-player)))
+        ;; Cash calculations: 1000 + 25 (house sale) + 50 (Oriental mortgage) - 55 (unmortgage, 110% of 50)
+        (is (= 1020 (:cash final-player)))
 
         ;; Should have all transactions recorded
         (is (= 3 (count (:transactions after-unmortgage))))

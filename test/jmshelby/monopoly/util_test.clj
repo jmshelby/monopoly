@@ -1,7 +1,8 @@
 (ns jmshelby.monopoly.util-test
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.util :as u]
-            [jmshelby.monopoly.core :as c]))
+            [jmshelby.monopoly.core :as c]
+            [jmshelby.monopoly.definitions :as defs]))
 
 (deftest sum-test
   (is (= 0 (u/sum [])))
@@ -441,3 +442,30 @@
         ;; With B+C bankrupt: A -> D -> A
         (is (= "D" (:id (u/next-player (assoc-in bc-bankrupt [:current-turn :player] "A")))))
         (is (= "A" (:id (u/next-player (assoc-in bc-bankrupt [:current-turn :player] "D")))))))))
+
+(deftest unmortgage-cost-test
+  ;; Every mortgage value on the board -> [110% rounded up, 10% rounded up]
+  ;; Integer math, so no float overcharge (e.g. 100 * 1.1 -> 111)
+  (let [expected {30  [33 3]
+                  50  [55 5]
+                  60  [66 6]
+                  70  [77 7]
+                  75  [83 8]
+                  80  [88 8]
+                  90  [99 9]
+                  100 [110 10]
+                  110 [121 11]
+                  120 [132 12]
+                  130 [143 13]
+                  140 [154 14]
+                  150 [165 15]
+                  160 [176 16]
+                  175 [193 18]
+                  200 [220 20]}]
+    (testing "table covers every board mortgage value"
+      (is (= (set (keys expected))
+             (set (map :mortgage (:properties defs/board))))))
+    (doseq [[mortgage [cost fee]] expected]
+      (testing (str "mortgage " mortgage)
+        (is (= cost (u/unmortgage-cost mortgage)))
+        (is (= fee (u/mortgage-interest-fee mortgage)))))))
