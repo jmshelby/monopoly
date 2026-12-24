@@ -57,13 +57,15 @@
       (println))
 
     ;; Seeds to replay games that didn't finish cleanly
-    (when (or (seq exception-replays) (seq failsafe-replays))
+    (when (or (seq (:shown exception-replays)) (seq (:shown failsafe-replays)))
       (println "🔁 REPLAY SEEDS (core/rand-game-end-state seats safety {:seed n})")
-      (doseq [[label replays] [["Exception" exception-replays]
-                               ["Failsafe" failsafe-replays]]
-              {:keys [seed seat-profiles]} replays]
-        (printf "   %s: seed %d, seats %s\n"
-                label seed (clojure.string/join "," (map name seat-profiles))))
+      (doseq [[label {:keys [shown total]}] [["Exception" exception-replays]
+                                             ["Failsafe" failsafe-replays]]]
+        (doseq [{:keys [seed seat-profiles]} shown]
+          (printf "   %s: seed %d, seats %s\n"
+                  label seed (clojure.string/join "," (map name seat-profiles))))
+        (when (> total (count shown))
+          (printf "   %s: (+%d more)\n" label (- total (count shown)))))
       (println))
 
     ;; Winner Distribution

@@ -141,11 +141,11 @@
 
         ;; Replayable games that didn't finish cleanly (first few of each)
         replay-seeds (fn [games]
-                       (->> games
-                            (keep #(when (:seed %)
-                                     (select-keys % [:seed :seat-profiles])))
-                            (take 10)
-                            vec))
+                       (let [all (keep #(when (:seed %)
+                                          (select-keys % [:seed :seat-profiles]))
+                                       games)]
+                         {:shown (vec (take 10 all))
+                          :total (count all)}))
 
         ;; Winner statistics
         winner-stats (->> games-with-winner

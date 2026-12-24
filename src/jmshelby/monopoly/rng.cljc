@@ -46,10 +46,18 @@
                                            (bit-or t 61))))]
        (unsigned-bit-shift-right (bit-xor t (unsigned-bit-shift-right t 14)) 0))))
 
-(defn make
-  "A new generator from an integer seed."
+(defn normalize
+  "The seed a generator actually uses: any integer, reduced to
+  the unsigned 32 bit range (so 4294967297 and 1 are the same
+  seed). Report this one, so a reported seed always replays."
   [seed]
-  #?(:clj  (volatile! (u32 (long seed)))
+  #?(:clj  (u32 (long seed))
+     :cljs (unsigned-bit-shift-right seed 0)))
+
+(defn make
+  "A new generator from an integer seed (see normalize)."
+  [seed]
+  #?(:clj  (volatile! (normalize seed))
      :cljs (volatile! (bit-or seed 0))))
 
 (defn rand

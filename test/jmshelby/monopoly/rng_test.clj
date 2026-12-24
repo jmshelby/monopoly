@@ -1,7 +1,10 @@
 (ns jmshelby.monopoly.rng-test
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.rng :as rng]
-            [jmshelby.monopoly.core :as core]))
+            [jmshelby.monopoly.core :as core]
+            [jmshelby.monopoly.simulation :as sim]
+            [clojure.core.async :as async]
+            [clojure.string]))
 
 (deftest matches-reference-mulberry32
   ;; First values of the reference JavaScript mulberry32 for seed 1
@@ -54,3 +57,33 @@
   (testing "rand-game-state replays too"
     (is (= (:transactions (core/rand-game-state 3 200 {:seed 5}))
            (:transactions (core/rand-game-state 3 200 {:seed 5}))))))
+
+(deftest reported-seed-is-the-one-used
+  (let [a (core/rand-game-end-state 3 300 {:seed 4294967297})
+        b (core/rand-game-end-state 3 300 {:seed 1})]
+    (is (= 1 (:seed a)))
+    (is (= (:transactions a) (:transactions b)))))
+
+(deftest no-direct-core-randomness
+  ;; Replays break silently if anything draws from clojure.core's
+  ;; randomness, so everything must go through rng
+  (let [pattern #"\((?:clojure\.core/)?(?:rand|rand-int|rand-nth|shuffle)[\s)]"
+        files   (->> (file-seq (java.io.File. "src"))
+                     (filter #(re-find #"\.clj[cs]?$" (.getName %)))
+                     (remove #(= "rng.cljc" (.getName %))))]
+    (is (seq files))
+    (doseq [f files
+            [n line] (map-indexed vector (clojure.string/split-lines (slurp f)))
+            :when (re-find pattern line)]
+      (is false (str "Use jmshelby.monopoly.rng, not clojure.core, at "
+                     (.getPath f) ":" (inc n) ": " (clojure.string/trim line))))))
+
+(deftest simulations-replay-from-a-master-seed
+  (let [run (fn []
+              (->> (sim/run-simulation 6 [:steady :shark :impulsive] 400 {:seed 11})
+                   (async/into [])
+                   async/<!!
+                   (map (juxt :seed :seat-profiles :winner-id :transaction-count))
+                   (sort-by first)))]
+    (is (= 6 (count (run))))
+    (is (= (run) (run)))))

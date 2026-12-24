@@ -347,8 +347,10 @@
   Opts: :seed, to replay a game (see rand-game-end-state)."
   ([players n] (rand-game-state players n {}))
   ([players n {:keys [seed]}]
-   (let [seed (or seed (rng/new-seed))]
+   (let [seed (rng/normalize (or seed (rng/new-seed)))]
      (binding [rng/*rng* (rng/make seed)]
+       ;; `last` realizes the lazy game sequence, which has to
+       ;; happen inside this binding
        (-> (->> (init-game-state players)
                 (iterate advance-board)
                 (take n)
@@ -411,7 +413,7 @@
   ([players] (rand-game-end-state players 2000))
   ([players failsafe-thresh] (rand-game-end-state players failsafe-thresh {}))
   ([players failsafe-thresh {:keys [seed]}]
-   (let [seed (or seed (rng/new-seed))]
+   (let [seed (rng/normalize (or seed (rng/new-seed)))]
      (binding [rng/*rng* (rng/make seed)]
        (assoc (play-to-end players failsafe-thresh seed) :seed seed)))))
 
@@ -484,8 +486,8 @@
              sim)
            (recur (inc idx)))))))
 
-  (let [players    (+ 2 (rand-int 5))
-        iterations (+ 20 (rand-int 500))
+  (let [players    (+ 2 (rng/rand-int 5))
+        iterations (+ 20 (rng/rand-int 500))
         state      (rand-game-state players iterations)
         appended   (update state :players
                            (fn [players]
