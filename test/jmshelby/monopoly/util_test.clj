@@ -2,7 +2,11 @@
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.util :as u]
             [jmshelby.monopoly.core :as c]
-            [jmshelby.monopoly.definitions :as defs]))
+            [jmshelby.monopoly.definitions :as defs]
+            [jmshelby.monopoly.rng :as rng]
+            [jmshelby.monopoly.test-seed :refer [seeded]]))
+
+(use-fixtures :each seeded)
 
 (deftest sum-test
   (is (= 0 (u/sum [])))
@@ -18,12 +22,11 @@
             _         (println "Running" sim-count "game simulations")
             sims      (time
                        (doall
-                        (pmap (fn [n]
-                                (let [players (+ 2 (rand-int 5))
-                                      tx-max  (+ 20 (rand-int 500))
-                                      state   (c/rand-game-end-state
+                        (pmap (fn [n [players tx-max seed]]
+                                (let [state   (c/rand-game-end-state
                                                players
-                                               tx-max)
+                                               tx-max
+                                               {:seed seed})
                                         ;; Invoke the fn-in-test here
                                       appended
                                       (update state :players
@@ -33,7 +36,13 @@
                                                               (u/player-property-sell-worth state (:id player))))
                                                      players)))]
                                   [[n players tx-max] appended]))
-                              (range 1 (inc sim-count)))))]
+                              (range 1 (inc sim-count))
+                              ;; Drawn up front, so pmap scheduling doesn't matter
+                              (doall
+                               (for [_ (range sim-count)]
+                                 [(+ 2 (rng/rand-int 5))
+                                  (+ 20 (rng/rand-int 500))
+                                  (rng/new-seed)])))))]
         (println "Running" sim-count "game simulations...DONE")
         (println "Sims:")
         (doseq [[[_ players tx-max] sim] sims]

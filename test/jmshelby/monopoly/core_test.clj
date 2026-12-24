@@ -3,7 +3,10 @@
             [clojure.set :refer [subset?]]
             [jmshelby.monopoly.core :as c]
             [jmshelby.monopoly.util :as u]
-            [jmshelby.monopoly.util :as util]))
+            [jmshelby.monopoly.util :as util]
+            [jmshelby.monopoly.test-seed :refer [seeded seeds]]))
+
+(use-fixtures :each seeded)
 
 ;; Run several random end game simulations
 (deftest exercise-game
@@ -11,9 +14,10 @@
         _         (println "Running" sim-count "game simulations")
         sims      (time
                    (doall
-                    (pmap (fn [n]
-                            [n (c/rand-game-end-state 4 2000)])
-                          (range 1 (inc sim-count)))))]
+                    (pmap (fn [n seed]
+                            [n (c/rand-game-end-state 4 2000 {:seed seed})])
+                          (range 1 (inc sim-count))
+                          (seeds sim-count))))]
     (println "Running" sim-count "game simulations...DONE")
     (println "Sims:")
     ;; TODO - Refactor this so it's not a doseq .. this just makes a ton
@@ -74,7 +78,7 @@
   "Test that players can only go bankrupt once"
   (testing "Player can only be marked bankrupt once"
     ;; Run multiple simulations to catch edge cases
-    (let [sims (doall (pmap (fn [_] (c/rand-game-end-state 4 1500)) (range 50)))]
+    (let [sims (doall (pmap #(c/rand-game-end-state 4 1500 {:seed %}) (seeds 50)))]
       (doseq [sim sims]
         (let [bankruptcy-txs (->> (:transactions sim)
                                   (filter #(= :bankruptcy (:type %))))

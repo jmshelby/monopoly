@@ -1,5 +1,6 @@
 (ns jmshelby.monopoly.simulation
   (:require [jmshelby.monopoly.core :as core]
+            [jmshelby.monopoly.rng :as rng]
             [jmshelby.monopoly.util.time :as time]
             [clojure.core.async :as async]))
 
@@ -94,6 +95,7 @@
      :winner-id winner-id
      :winner-profile winner-profile
      :seat-profiles (mapv :profile (:players game-state))
+     :seed (:seed game-state)
      :transaction-count tx-count
      :active-player-count (count active-players)
      :failed-to-complete (= :playing (:status game-state))
@@ -136,6 +138,14 @@
                                 (filter some?)
                                 frequencies
                                 (sort-by second >))
+
+        ;; Replayable games that didn't finish cleanly (first few of each)
+        replay-seeds (fn [games]
+                       (->> games
+                            (keep #(when (:seed %)
+                                     (select-keys % [:seed :seat-profiles])))
+                            (take 10)
+                            vec))
 
         ;; Winner statistics
         winner-stats (->> games-with-winner
@@ -241,6 +251,8 @@
      :failsafe-games (count failsafe-games)
      :exception-games (count exception-games)
      :exception-messages exception-messages
+     :exception-replays (replay-seeds exception-games)
+     :failsafe-replays (replay-seeds failsafe-games)
 
      :winner-distribution winner-stats
      :profile-stats profile-stats
@@ -327,10 +339,15 @@
    `players` is either a player count (every seat plays the default
    profile) or a seq of player specs (see core/init-game-state). With
    specs, seat order is shuffled for every game so no profile gets a
-   lasting first-move advantage."
+   lasting first-move advantage.
+
+   Opts: :seed, a master seed. Each game's seed is derived from it by
+   game number, so the same master seed replays the same games however
+   the parallel work is scheduled. Without one, games are random."
   ([num-games] (run-simulation num-games 4 1500))
   ([num-games players] (run-simulation num-games players 1500))
-  ([num-games players safety-threshold]
+  ([num-games players safety-threshold] (run-simulation num-games players safety-threshold {}))
+  ([num-games players safety-threshold {:keys [seed]}]
    (let [parallelism #?(:clj (+ 2 (* 2 (.. Runtime getRuntime availableProcessors)))
                         :cljs 4) ; Reasonable default for JavaScript
 
@@ -338,12 +355,20 @@
          input-ch (async/chan)
          output-ch (async/chan)   ; Buffer for results
 
+         ;; Per game seeds, derived up front from the master seed
+         game-seeds (when seed
+                      (rng/with-seed seed
+                        (vec (repeatedly num-games rng/new-seed))))
+
          ;; Function that processes a single game
-         process-game (fn [_game-num]
-                        (let [seats      (if (number? players) players (shuffle players))
-                              game-state (core/rand-game-end-state seats safety-threshold)]
-                          ;; Extract minimal stats and let GC clean up the full game state
-                          (analyze-game-outcome game-state)))]
+         process-game (fn [game-num]
+                        (binding [rng/*rng* (rng/make (if game-seeds
+                                                        (game-seeds game-num)
+                                                        (rng/new-seed)))]
+                          (let [seats      (if (number? players) players (rng/shuffle players))
+                                game-state (core/rand-game-end-state seats safety-threshold)]
+                            ;; Extract minimal stats and let GC clean up the full game state
+                            (analyze-game-outcome game-state))))]
 
      ;; Set up pipeline to process games in parallel with backpressure
      (async/pipeline parallelism output-ch (map process-game) input-ch)

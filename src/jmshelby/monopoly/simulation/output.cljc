@@ -9,6 +9,7 @@
   (let [{:keys [total-games duration-seconds games-per-second
                 games-with-winner games-without-winner winner-percentage
                 failsafe-games exception-games exception-messages
+                exception-replays failsafe-replays
                 winner-distribution winner-percentages profile-stats
                 transaction-stats failsafe-transaction-stats incomplete-game-breakdown
                 games-with-auctions auction-occurrence-rate total-auctions-initiated total-auctions-completed
@@ -53,6 +54,16 @@
       (doseq [[message count] exception-messages]
         (let [percentage (* 100.0 (/ count exception-games))]
           (printf "     • %dx (%.1f%%) - %s\n" count percentage message)))
+      (println))
+
+    ;; Seeds to replay games that didn't finish cleanly
+    (when (or (seq exception-replays) (seq failsafe-replays))
+      (println "🔁 REPLAY SEEDS (core/rand-game-end-state seats safety {:seed n})")
+      (doseq [[label replays] [["Exception" exception-replays]
+                               ["Failsafe" failsafe-replays]]
+              {:keys [seed seat-profiles]} replays]
+        (printf "   %s: seed %d, seats %s\n"
+                label seed (clojure.string/join "," (map name seat-profiles))))
       (println))
 
     ;; Winner Distribution

@@ -5,7 +5,8 @@
   builds the moment it can, and now and then fires off a
   random trade offer. Its decisions use randomness, so the
   same position won't always get the same answer."
-  (:require [jmshelby.monopoly.util :as util]
+  (:require [jmshelby.monopoly.rng :as rng]
+            [jmshelby.monopoly.util :as util]
             [jmshelby.monopoly.players.common :as common]))
 
 (def trade-chance
@@ -14,7 +15,7 @@
   0.1)
 
 (defn- rand-between [lo hi]
-  (+ lo (rand (- hi lo))))
+  (+ lo (rng/rand (- hi lo))))
 
 (defn- random-offer
   "Pick some opponent's tradeable property and offer a random
@@ -25,7 +26,7 @@
                                           (:properties p))))
                      (filter (fn [[_ _ state]] (zero? (:house-count state 0)))))]
     (when (seq targets)
-      (let [[owner prop-name] (rand-nth targets)
+      (let [[owner prop-name] (rng/rand-nth targets)
             price (:price (common/prop-def game-state prop-name))
             amount (-> (rand-between 0.5 1.2) (* price) int (min cash))]
         (when (pos? amount)
@@ -39,7 +40,7 @@
   [game-state player-id cash actions]
   (let [offer      (when (and (:trade-proposal actions)
                               (not (:roll actions))
-                              (< (rand) trade-chance))
+                              (< (rng/rand) trade-chance))
                      (random-offer game-state player-id cash))
         build      (when (:buy-house actions)
                      (->> (common/house-options game-state player-id)
@@ -59,7 +60,7 @@
       (:roll actions)           {:action :roll}
       offer                     (assoc offer :action :trade-proposal)
       ;; No cash reserve at all
-      build                     {:action :buy-house :property-name (:name (rand-nth build))}
+      build                     {:action :buy-house :property-name (:name (rng/rand-nth build))}
       unmortgage                {:action :unmortgage-property :property-name (:name unmortgage)}
       :else                     {:action :done})))
 
@@ -87,7 +88,7 @@
       ;; Weighted coin flip: the better the deal looks, the likelier a yes
       :trade-proposal
       (let [ratio (common/face-ratio game-state params)]
-        {:action (if (< (rand) (- ratio 0.5)) :accept :decline)})
+        {:action (if (< (rng/rand) (- ratio 0.5)) :accept :decline)})
 
       ;; Panics and sells houses first
       :raise-funds
