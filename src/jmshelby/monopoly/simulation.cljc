@@ -360,7 +360,11 @@
                       (rng/with-seed seed
                         (vec (repeatedly num-games rng/new-seed))))
 
-         ;; Function that processes a single game
+         ;; Function that processes a single game (game-num is 0 to
+         ;; num-games - 1). The seat shuffle draws from this generator
+         ;; first, then rand-game-end-state draws its own seed from it.
+         ;; That inner seed is the one reported, so replaying it needs
+         ;; the seats already in shuffled order (see :seat-profiles).
          process-game (fn [game-num]
                         (binding [rng/*rng* (rng/make (if game-seeds
                                                         (game-seeds game-num)

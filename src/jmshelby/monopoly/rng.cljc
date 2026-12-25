@@ -16,7 +16,7 @@
   randomness."
   nil)
 
-(def ^:private two-32 4294967296)
+(def ^:private ^:const two-32 4294967296.0)
 
 #?(:clj
    (defn- u32 [x] (bit-and x 0xFFFFFFFF)))
@@ -57,13 +57,12 @@
 (defn make
   "A new generator from an integer seed (see normalize)."
   [seed]
-  #?(:clj  (volatile! (normalize seed))
-     :cljs (volatile! (bit-or seed 0))))
+  (volatile! (normalize seed)))
 
 (defn rand
   "Like clojure.core/rand, from *rng* when bound."
   ([] (if-let [r *rng*]
-        (/ (next-u32 r) #?(:clj (double two-32) :cljs two-32))
+        (/ (next-u32 r) two-32)
         (clojure.core/rand)))
   ([n] (* n (rand))))
 
@@ -76,7 +75,8 @@
     (clojure.core/rand-int n)))
 
 (defn rand-nth
-  "Like clojure.core/rand-nth, from *rng* when bound."
+  "Like clojure.core/rand-nth, from *rng* when bound. As in
+  core, an empty vector throws."
   [coll]
   (nth coll (rand-int (count coll))))
 

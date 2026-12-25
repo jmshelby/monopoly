@@ -38,6 +38,15 @@
         (is (vector? out))
         (is (= (sort out) coll))))))
 
+(deftest empty-and-single-item-collections
+  (testing "seeded and unseeded behave the same"
+    (doseq [r [nil (rng/make 1)]]
+      (binding [rng/*rng* r]
+        (is (= [] (rng/shuffle [])))
+        (is (= [:a] (rng/shuffle [:a])))
+        (is (= :a (rng/rand-nth [:a])))
+        (is (thrown? IndexOutOfBoundsException (rng/rand-nth [])))))))
+
 (deftest unbound-falls-back-to-core
   (is (nil? rng/*rng*))
   (is (<= 0 (rng/rand-int 6) 5))

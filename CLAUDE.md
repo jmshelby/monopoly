@@ -41,7 +41,7 @@ All randomness (dice, card and auction shuffles, impulsive player, sim seat orde
 - Every game from `rand-game-end-state` / `rand-game-state` returns its `:seed` (also in `:exception`). Replay it with `(core/rand-game-end-state seats 1500 {:seed n})`.
 - The sim CLI prints its master seed (random unless `-S`) and lists replay seeds for exception and failsafe games.
 - Tests that play random games use the `seeded` fixture (`test/.../test_seed.clj`). A failure shows `seed=N`; rerun with `MONOPOLY_SEED=N clojure -M:test`. Draw game seeds with `(seeds n)` before `pmap`.
-- New random code should call `rng/rand`, `rng/rand-int`, `rng/rand-nth` or `rng/shuffle`, never `clojure.core` directly.
+- New random code should call `rng/rand`, `rng/rand-int`, `rng/rand-nth` or `rng/shuffle`, never `clojure.core` directly. That goes for custom player functions too, or their games won't replay.
 
 ## Current Implementation Status
 
