@@ -1,6 +1,17 @@
 (ns jmshelby.monopoly.property
   (:require [jmshelby.monopoly.util :as util]))
 
+(defn- settle-undelivered-property
+  "Given a property whose receiver went bankrupt before it was handed
+  over, decide where it goes instead. A bankrupt giver can't keep it, so
+  the bank auctions it. Otherwise (a trade) it stays with the giver."
+  [game-state from-pidx prop-name]
+  (if (= :bankrupt (get-in game-state [:players from-pidx :status]))
+    (-> game-state
+        (update-in [:players from-pidx :properties] dissoc prop-name)
+        (util/apply-auction-property-workflow prop-name :tx-context {:reason :bankruptcy}))
+    game-state))
+
 (defn- apply-mortgaged-acquisition-workflow
   "Handle the player decision workflow for acquiring mortgaged properties.
   Player must choose between :pay-mortgage (immediate unmortgage) or
@@ -41,35 +52,39 @@
                                  :choice choice
                                  :valid-choices [:pay-mortgage :pay-interest]})))
 
-              (let [prop-state {:house-count 0}
-                    final (case choice
-                            ;; Pay the mortgage cost + 10% fee
-                            :pay-mortgage
-                            {:state (merge prop-state [:status :paid])
-                             :fee (get-in context [:properties prop-name :unmortgage-cost])}
-                            ;; Just pay the fee right now
-                            :pay-interest
-                            {:state (merge prop-state [:status :mortgaged])
-                             :fee (get-in context [:properties prop-name :interest-fee])})]
+              (if (= :playing (get-in state [:players to-pidx :status]))
+                (let [prop-state {:house-count 0}
+                      final (case choice
+                              ;; Pay the mortgage cost + 10% fee
+                              :pay-mortgage
+                              {:state (merge prop-state [:status :paid])
+                               :fee (get-in context [:properties prop-name :unmortgage-cost])}
+                              ;; Just pay the fee right now
+                              :pay-interest
+                              {:state (merge prop-state [:status :mortgaged])
+                               :fee (get-in context [:properties prop-name :interest-fee])})]
 
-                ;; Apply this decision/transfer/fee to the game state
-                (-> state
-                    ;; Remove from giver
-                    (update-in [:players from-pidx :properties] dissoc prop-name)
-                    ;; Give to receiver (with *pending* new state)
-                    (assoc-in [:players to-pidx :properties prop-name] (:state final))
-                    ;; Charge requisite fee from player to bank
-                    ((functions :make-requisite-payment)
-                     player-id :bank (:fee final)
-                     (fn [gs]
-                      ;; *If* it went through, record successful transaction
-                       (util/append-tx gs {:type :acquisition
-                                           :to-player player-id
-                                           :from-player (:id from)
-                                           :property prop-name
-                                     ;; :reason ??
-                                           :acquisition-style [:mortgaged choice]
-                                           :mortgage-final-fee (:fee final)}))))))
+                  ;; Apply this decision/transfer/fee to the game state
+                  (-> state
+                      ;; Remove from giver
+                      (update-in [:players from-pidx :properties] dissoc prop-name)
+                      ;; Give to receiver (with *pending* new state)
+                      (assoc-in [:players to-pidx :properties prop-name] (:state final))
+                      ;; Charge requisite fee from player to bank
+                      ((functions :make-requisite-payment)
+                       player-id :bank (:fee final)
+                       (fn [gs]
+                        ;; *If* it went through, record successful transaction
+                         (util/append-tx gs {:type :acquisition
+                                             :to-player player-id
+                                             :from-player (:id from)
+                                             :property prop-name
+                                       ;; :reason ??
+                                             :acquisition-style [:mortgaged choice]
+                                             :mortgage-final-fee (:fee final)})))))
+                ;; An earlier fee bankrupted the receiver, so nothing more
+                ;; can go to them
+                (settle-undelivered-property state from-pidx prop-name)))
             game-state
             decision)))
 
