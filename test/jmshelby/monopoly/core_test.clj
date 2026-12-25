@@ -70,7 +70,7 @@
                   (str "Simulation " n " has bankruptcy transactions but players not marked bankrupt"))
               ;; All players with :bankrupt status should have had a bankruptcy transaction
               (is (subset? final-bankrupt-ids bankrupt-player-ids)
-                  (str "Simulation " n " has players marked bankrupt without bankruptcy transactions"))))))))
+                  (str "Simulation " n " has players marked bankrupt without bankruptcy transactions")))))))))
 
 ;; ======= Bankruptcy Logic Tests ===================
 
@@ -285,8 +285,9 @@
             after-sale (u/apply-house-sale initial-state player :mediterranean-ave)
             sale-tx (first (filter #(= :sell-house (:type %)) (:transactions after-sale)))
 
-          ;; Test mortgage transaction
-            after-mortgage (u/apply-property-mortgage initial-state (u/current-player initial-state) :mediterranean-ave)
+          ;; Test mortgage transaction (only allowed without houses)
+            no-houses-state (assoc-in initial-state [:players 0 :properties :mediterranean-ave :house-count] 0)
+            after-mortgage (u/apply-property-mortgage no-houses-state (u/current-player no-houses-state) :mediterranean-ave)
             mortgage-tx (first (filter #(= :mortgage-property (:type %)) (:transactions after-mortgage)))
 
           ;; Test unmortgage transaction (need to start with mortgaged property)
@@ -310,4 +311,4 @@
         (is (= :unmortgage-property (:type unmortgage-tx)))
         (is (= "A" (:player unmortgage-tx)))
         (is (= :mediterranean-ave (:property unmortgage-tx)))
-        (is (= 33 (:cost unmortgage-tx)))))))
+        (is (= 33 (:cost unmortgage-tx))))))

@@ -452,8 +452,10 @@
         ;; Establish random player call ordering (include ALL players, even the one who declined)
         current-player-id (get-in game-state [:current-turn :player])
         auction-players (->> game-state :players
-                             (filter #(= :playing (:status %)))
+                             ;; Index before filtering, so it still points at the right
+                             ;; seat when an earlier player is bankrupt
                              (map-indexed #(assoc %2 :player-index %1))
+                             (filter #(= :playing (:status %)))
                              rng/shuffle)
         ;; Determine bid increment (default to $10 if no rules specified)
         bid-increment (get-in game-state [:board :rules :auction-increment] 10)
