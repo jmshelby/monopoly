@@ -288,3 +288,18 @@
                   :card/effect    :move,
                   :card.move/cell [:back 3]}])
       (cards/apply-card-draw)))
+
+(deftest rent-moves-from-tenant-to-owner-once
+  (let [before (-> (core/init-game-state 2)
+                   (assoc-in [:players 1 :properties :reading-railroad] {:status :paid :house-count 0}))
+        land   (fn [card]
+                 (->> (cards/apply-card-effect before (get-in before [:players 0])
+                                               (merge {:card/effect :move
+                                                       :card.move/cell [:property :reading-railroad]}
+                                                      card))
+                      :players
+                      (map :cash)))]
+    (testing "regular rent"
+      (is (= [1475 1525] (land {}))))
+    (testing "rent adjusted by a card"
+      (is (= [1450 1550] (land {:card.rent/multiplier 2}))))))
