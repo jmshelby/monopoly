@@ -64,6 +64,25 @@
       (is (= #{:boardwalk :park-place :reading-railroad}
              (set (keys (get-in after [:players 2 :properties]))))))))
 
+(deftest creditor-gets-the-house-money-not-the-houses
+  (let [before (-> (game 3 nil)
+                   (assoc-in [:players 0 :cash] 10)
+                   (assoc-in [:players 0 :properties]
+                             {:boardwalk  {:status :paid :house-count 2}
+                              :park-place {:status :paid :house-count 2}}))
+        after  (#'player/bankrupt-to-player before
+                                            (util/player-by-id before "A")
+                                            (util/player-by-id before "B"))]
+    (testing "4 houses sell back at $100 each, and go to the creditor with the cash on hand"
+      (is (= [0 1910 1500] (map :cash (:players after)))))
+    (is (= {:boardwalk  {:status :paid :house-count 0}
+            :park-place {:status :paid :house-count 0}}
+           (get-in after [:players 1 :properties])))
+    (testing "the transaction still records what the debtor held"
+      (let [tx (first (filter #(= :bankruptcy (:type %)) (:transactions after)))]
+        (is (= [10 400] ((juxt :cash :cash-from-assets) tx)))
+        (is (= 2 (get-in tx [:properties :boardwalk :house-count])))))))
+
 (deftest trade-that-bankrupts-the-receiver
   (testing "properties not yet handed over stay with the solvent giver"
     (let [before (-> (game 3 "C")

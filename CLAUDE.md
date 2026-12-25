@@ -91,13 +91,13 @@ All randomness (dice, card and auction shuffles, impulsive player, sim seat orde
 
 ### Critical Game Execution Functions in core.cljc
 
-#### `init-game-state` (core.cljc, line 315)
+#### `init-game-state` (core.cljc, line 302)
 Creates initial game state for a new Monopoly game.
 - **Input**: a player count, or a seq of player specs, one per seat (profile id like `:shark`, or `{:profile .. :function ..}`)
 - **Output**: Complete initial game state map
 - **Key details**: Players start with $1500, position 0 (GO), `:playing` status, and a `:profile`; a count gives every seat the steady profile
 
-#### `rand-game-end-state` (core.cljc, line 400)
+#### `rand-game-end-state` (core.cljc, line 389)
 **PRIMARY SIMULATION FUNCTION** - Runs complete games to completion with robust error handling.
 - **Input**: `players` (count or player specs, as in `init-game-state`), `failsafe-thresh` (max iterations, default 2000), optional `{:seed n}`
 - **Output**: Final game state (completed, failed, or exception)
@@ -105,13 +105,13 @@ Creates initial game state for a new Monopoly game.
 - **Failsafe protection**: Prevents infinite games with iteration limit
 - **Returns special keys**: `:exception` for errors, `:failsafe-stop` for timeouts, `:seed` always
 
-#### `rand-game-state` (core.cljc, line 344)
+#### `rand-game-state` (core.cljc, line 331)
 Returns game state after a specific number of iterations (for testing).
 - **Input**: `players` (count or player specs), `n` (iterations to run), optional `{:seed n}`
 - **Output**: Game state after exactly `n` iterations
 - **Use case**: Testing specific game scenarios or mid-game analysis
 
-#### `advance-board` (core.cljc, line 159)
+#### `advance-board` (core.cljc, line 146)
 **CORE GAME ENGINE** - Advances game by exactly one turn/action.
 - **Input**: Current game state
 - **Output**: Updated game state after one player action
@@ -124,7 +124,7 @@ Moves current player to specific cell and applies all effects.
 - **Output**: Updated game state after move and cell effects
 - **Key effects**: GO allowance ($200), rent collection, taxes, card draws, property options
 
-#### `apply-dice-roll` (core.cljc, line 129)
+#### `apply-dice-roll` (core.cljc, line 116)
 Processes dice roll and moves current player.
 - **Input**: `game-state`, `new-roll` (dice vector)
 - **Output**: Updated game state after roll effects
@@ -182,7 +182,7 @@ Cards create rent adjustment functions using a simple `cond` expression:
 - `:card.rent/multiplier` → Creates function that multiplies existing rent by fixed amount
 - Default → Uses `identity` function (no change)
 
-**Application** (`core.cljc`, line 84):
+**Application** (`core.cljc`, line 83):
 The move-to-cell function applies the adjustment: `(rent-adjustment rent)` before payment processing.
 
 ### Design Benefits

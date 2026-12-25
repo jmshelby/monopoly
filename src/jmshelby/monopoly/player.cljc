@@ -134,13 +134,14 @@
                                             (:cash debtor))
                        :cards      (get-in * [:players pidx :cards])
                        :properties (:properties debtor)})
-      ;; Transfer all current cash
-    (transfer-cash * debtor debtee)
-        ;; Transfer all cards over to debtee
-    (transfer-cards * debtor debtee)
-        ;; Transfer all properties over to debtee
-    ;; (including mortgaged acquisition workflow)
-    (property/transfer * debtor debtee)))
+    ;; Transfer everything over to debtee, using the debtor as they are
+    ;; *after* selling off (more cash, no houses)
+    (let [debtor (util/player-by-id * (:id debtor))]
+      (-> *
+          (transfer-cash debtor debtee)
+          (transfer-cards debtor debtee)
+          ;; All properties, including mortgaged acquisition workflow
+          (property/transfer debtor debtee)))))
 
 (defn- invoke-and-apply-raise-funds
   "Given a game state, player, and outstanding amount, invoke the player's

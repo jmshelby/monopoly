@@ -18,8 +18,7 @@
   for moving... apply effects to move current player from their
   cell to the destination cell. Applies GO allowance if applicable,
   resulting transactions, and destination cell effects/options."
-  [{:keys [board players
-           functions]
+  [{:keys [board functions]
     :as   game-state}
    new-cell-idx driver
    & {:keys [allowance? rent-adjustment]
@@ -88,21 +87,9 @@
          debtee
          ;; The total amount owed
          final-rent
-         ;; Follow-up changes, transfer + tx
+         ;; Follow-up, just the transaction. The cash has already
+         ;; moved from player to owner by now
          (fn [gs] (-> gs
-                      ;; Take from current player, give to owner
-                      ;; TODO - wait, doesn't the make-requisite-payment fn do this for us?
-                      (update-in [:players
-                                  ;; Get the player index of owed player
-                                  ;; TODO - this could probably be refactored
-                                  (->> players
-                                       (map-indexed vector)
-                                       (filter #(= (:id (second %))
-                                                   debtee))
-                                       first first)
-                                  :cash]
-                                 + rent)
-                      ;; And transaction
                       (append-tx (merge {:type   :payment
                                          :from   player-id
                                          :to     debtee
