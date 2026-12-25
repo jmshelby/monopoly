@@ -3,6 +3,7 @@
   (:require [jmshelby.monopoly.simulation :as sim]
             [jmshelby.monopoly.simulation.output :as output]
             [jmshelby.monopoly.players.registry :as registry]
+            [jmshelby.monopoly.rng :as rng]
             [jmshelby.monopoly.util.time :as time]
             [jmshelby.monopoly.util.format :refer [format printf]]
             [clojure.pprint :as pprint]
@@ -32,6 +33,9 @@
     :default 1500
     :parse-fn #(Integer/parseInt %)
     :validate [#(> % 0) "Must be a positive number"]]
+   ["-S" "--seed SEED" "Master seed, to replay a run exactly (a random one is picked and printed otherwise)"
+    :parse-fn #(Long/parseLong %)
+    :validate [#(<= 0 % 4294967295) "Must be between 0 and 4294967295"]]
    ["-h" "--help" "Show this help message"]])
 
 (defn usage [options-summary]
@@ -48,6 +52,7 @@
         "  simulation -g 500 -p 3 -s 2000      # 500 games, 3 players, safety 2000"
         "  simulation --games 2000 --players 6  # 2000 games, 6 players"
         "  simulation -g 1000 -P shark,steady,steady,steady  # pit profiles against each other"
+        "  simulation -g 1000 -S 42             # replayable: same seed, same games"
         ""]
        (clojure.string/join \newline)))
 
@@ -91,7 +96,8 @@
   "Run simulation and print results with progress reporting.
    Blocks until completion and prints results directly."
   ([num-games] (run-and-print-simulation num-games 4 1500))
-  ([num-games players safety-threshold]
+  ([num-games players safety-threshold] (run-and-print-simulation num-games players safety-threshold {}))
+  ([num-games players safety-threshold opts]
    (println (format "Starting simulation of %d games with %s each (safety: %d)..."
                     num-games
                     (if (number? players)
@@ -99,7 +105,7 @@
                       (str "players " (clojure.string/join ", " (map name players))))
                     safety-threshold))
    (let [start-time (time/now)
-         output-ch (sim/run-simulation num-games players safety-threshold)
+         output-ch (sim/run-simulation num-games players safety-threshold opts)
 
          ;; Collect results from output channel with progress reporting
          results (async/<!!
@@ -129,14 +135,16 @@
   (let [{:keys [action options exit-message ok?]} (validate-args args)]
     (if exit-message
       (exit (if ok? 0 1) exit-message)
-      (let [{:keys [games players profiles safety]} options
-            players (or profiles players)]
-        (printf "Configuration: %d games, %s, safety threshold %d\n"
+      (let [{:keys [games players profiles safety seed]} options
+            players (or profiles players)
+            seed    (or seed (rng/new-seed))]
+        (printf "Configuration: %d games, %s, safety threshold %d, seed %d\n"
                 games
                 (if (number? players)
                   (str players " players")
                   (str "profiles " (clojure.string/join "," (map name players))))
-                safety)
+                safety
+                seed)
         (println)
         ;; run-and-print-simulation now blocks internally
-        (run-and-print-simulation games players safety)))))
+        (run-and-print-simulation games players safety {:seed seed})))))

@@ -2,7 +2,10 @@
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.players.common :as common]
             [jmshelby.monopoly.players.impulsive :as impulsive]
-            [jmshelby.monopoly.players.test-helpers :refer [game]]))
+            [jmshelby.monopoly.players.test-helpers :refer [game]]
+            [jmshelby.monopoly.test-seed :refer [seeded]]))
+
+(use-fixtures :each seeded)
 
 (deftest always-buys
   (let [gs (game :impulsive :cash {0 401})]

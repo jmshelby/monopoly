@@ -3,7 +3,10 @@
   default, is covered elsewhere) to catch invalid actions and
   endless loops."
   (:require [clojure.test :refer :all]
-            [jmshelby.monopoly.core :as core]))
+            [jmshelby.monopoly.core :as core]
+            [jmshelby.monopoly.test-seed :refer [seeded]]))
+
+(use-fixtures :each seeded)
 
 (def lineups
   [[:shark :cautious :impulsive :railroad-baron]
@@ -17,5 +20,5 @@
           _      (range 6)]
     (let [gs (core/rand-game-end-state lineup 1500)]
       (is (nil? (:exception gs))
-          (str "Lineup " lineup " threw: " (get-in gs [:exception :message])
+          (str "Lineup " lineup " (game seed " (:seed gs) ") threw: " (get-in gs [:exception :message])
                " " (pr-str (get-in gs [:exception :ex-data])))))))

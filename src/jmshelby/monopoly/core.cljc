@@ -9,6 +9,7 @@
             [jmshelby.monopoly.player :as player]
             [jmshelby.monopoly.definitions :as defs]
             [jmshelby.monopoly.players.registry :as registry]
+            [jmshelby.monopoly.rng :as rng]
             [jmshelby.monopoly.analysis :as analysis]))
 
 ;; Special function to core
@@ -342,58 +343,79 @@
 
 (defn rand-game-state
   "Return a game state, with the given players (a count or a seq of
-  player specs, see init-game-state), as of the given, nth iteration"
-  [players n]
-  (->> (init-game-state players)
-       (iterate advance-board)
-       (take n)
-       last))
+  player specs, see init-game-state), as of the given, nth iteration.
+  Opts: :seed, to replay a game (see rand-game-end-state)."
+  ([players n] (rand-game-state players n {}))
+  ([players n {:keys [seed]}]
+   (let [seed (rng/normalize (or seed (rng/new-seed)))]
+     (binding [rng/*rng* (rng/make seed)]
+       ;; `last` realizes the lazy game sequence, which has to
+       ;; happen inside this binding
+       (-> (->> (init-game-state players)
+                (iterate advance-board)
+                (take n)
+                last)
+           (assoc :seed seed))))))
+
+(defn- play-to-end
+  [players failsafe-thresh seed]
+  (letfn [(safe-advance [state iteration]
+            (try
+              (let [next-state (advance-board state)]
+                {:state next-state :exception nil})
+              (catch #?(:clj Exception :cljs :default) e
+                {:state state
+                 :exception (merge {:seed seed
+                                    :message #?(:clj (.getMessage e) :cljs (.-message e))
+                                    :type (str (type e))
+                                    :stack-trace #?(:clj (mapv str (.getStackTrace e)) :cljs nil)
+                                    :iteration iteration
+                                    :last-transaction (last (:transactions state))
+                                    :current-player (get-in state [:current-turn :player])
+                                    :player-cash (->> state :players
+                                                      (map #(vector (:id %) (select-keys % [:cash :status])))
+                                                      (into {}))}
+                                   ;; Include ex-info data if available
+                                   #?(:clj (when (instance? clojure.lang.ExceptionInfo e)
+                                             {:ex-data (ex-data e)})
+                                      :cljs nil))})))]
+    (loop [current-state (init-game-state players)
+           iteration-count 0]
+      (let [{:keys [state exception]} (safe-advance current-state iteration-count)]
+        (cond
+          ;; Exception occurred
+          exception
+          (assoc current-state :exception exception)
+
+          ;; Game completed normally
+          (= :complete (:status state))
+          state
+
+          ;; Failsafe - too many iterations
+          (>= iteration-count failsafe-thresh)
+          (assoc state :failsafe-stop true)
+
+          ;; Continue game
+          :else
+          (recur state (inc iteration-count)))))))
 
 (defn rand-game-end-state
   "Return a new, random, completed game state, with the given players
   (a count or a seq of player specs, see init-game-state).
   If an exception occurs during game simulation, returns the last valid
-  game state with exception details added under :exception key."
+  game state with exception details added under :exception key.
+
+  Every game is played from a seed, returned under :seed (and in any
+  :exception). Pass it back as the :seed opt to replay the same game.
+  Without one, the seed comes from jmshelby.monopoly.rng/new-seed:
+  reproducible under a bound rng (a seeded test or simulation),
+  random otherwise."
   ([players] (rand-game-end-state players 2000))
-  ([players failsafe-thresh]
-   (letfn [(safe-advance [state iteration]
-             (try
-               (let [next-state (advance-board state)]
-                 {:state next-state :exception nil})
-               (catch #?(:clj Exception :cljs :default) e
-                 {:state state
-                  :exception (merge {:message #?(:clj (.getMessage e) :cljs (.-message e))
-                                     :type (str (type e))
-                                     :stack-trace #?(:clj (mapv str (.getStackTrace e)) :cljs nil)
-                                     :iteration iteration
-                                     :last-transaction (last (:transactions state))
-                                     :current-player (get-in state [:current-turn :player])
-                                     :player-cash (->> state :players
-                                                       (map #(vector (:id %) (select-keys % [:cash :status])))
-                                                       (into {}))}
-                                    ;; Include ex-info data if available
-                                    #?(:clj (when (instance? clojure.lang.ExceptionInfo e)
-                                              {:ex-data (ex-data e)})
-                                       :cljs nil))})))]
-     (loop [current-state (init-game-state players)
-            iteration-count 0]
-       (let [{:keys [state exception]} (safe-advance current-state iteration-count)]
-         (cond
-           ;; Exception occurred
-           exception
-           (assoc current-state :exception exception)
-
-           ;; Game completed normally
-           (= :complete (:status state))
-           state
-
-           ;; Failsafe - too many iterations
-           (>= iteration-count failsafe-thresh)
-           (assoc state :failsafe-stop true)
-
-           ;; Continue game
-           :else
-           (recur state (inc iteration-count))))))))
+  ([players failsafe-thresh] (rand-game-end-state players failsafe-thresh {}))
+  ([players failsafe-thresh {:keys [seed]}]
+   (let [seed (rng/normalize (or seed (rng/new-seed)))]
+     (binding [rng/*rng* (rng/make seed)]
+       (assoc (play-to-end players failsafe-thresh seed) :seed seed)))))
 
 (comment
 
@@ -464,8 +486,8 @@
              sim)
            (recur (inc idx)))))))
 
-  (let [players    (+ 2 (rand-int 5))
-        iterations (+ 20 (rand-int 500))
+  (let [players    (+ 2 (rng/rand-int 5))
+        iterations (+ 20 (rng/rand-int 500))
         state      (rand-game-state players iterations)
         appended   (update state :players
                            (fn [players]

@@ -1,5 +1,6 @@
 (ns jmshelby.monopoly.util
   (:require [clojure.set :as set]
+            [jmshelby.monopoly.rng :as rng]
             #?(:clj [clojure.core.memoize :as memo])))
 
 ;; ======= General =============================
@@ -35,8 +36,7 @@
 (defn roll-dice
   "Return a random dice roll of n # of dice"
   [n]
-  #?(:clj (vec (repeatedly n #(inc (rand-int 6))))
-     :cljs (vec (repeatedly n #(inc (rand-int 6))))))
+  (vec (repeatedly n #(inc (rng/rand-int 6)))))
 
 ;; ======= Definition Derivations ==============
 
@@ -454,7 +454,7 @@
         auction-players (->> game-state :players
                              (filter #(= :playing (:status %)))
                              (map-indexed #(assoc %2 :player-index %1))
-                             shuffle)
+                             rng/shuffle)
         ;; Determine bid increment (default to $10 if no rules specified)
         bid-increment (get-in game-state [:board :rules :auction-increment] 10)
         starting-bid bid-increment

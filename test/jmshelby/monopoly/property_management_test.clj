@@ -2,7 +2,10 @@
   (:require [clojure.test :refer :all]
             [jmshelby.monopoly.util :as u]
             [jmshelby.monopoly.core :as c]
-            [jmshelby.monopoly.util :as util]))
+            [jmshelby.monopoly.util :as util]
+            [jmshelby.monopoly.test-seed :refer [seeded seeds]]))
+
+(use-fixtures :each seeded)
 
 ;; ======= Property Management Workflow Tests ===================
 
@@ -101,9 +104,8 @@
   (testing "games still complete at reasonable rates with new actions"
     (let [sim-count 20 ; Smaller count for test performance
           sims (doall
-                (pmap (fn [_]
-                        (c/rand-game-end-state 4 1000))
-                      (range sim-count)))
+                (pmap #(c/rand-game-end-state 4 1000 {:seed %})
+                      (seeds sim-count)))
           completed-games (filter #(= :complete (:status %)) sims)
           completion-rate (/ (count completed-games) sim-count)]
 

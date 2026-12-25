@@ -1,5 +1,6 @@
 (ns jmshelby.monopoly.cards
   (:require [clojure.set :as set]
+            [jmshelby.monopoly.rng :as rng]
             [jmshelby.monopoly.util
              :refer [sum roll-dice]
              :as util]))
@@ -14,7 +15,7 @@
               [deck (mapcat #(repeat (:count % 1) %) cards)]))
        ;; Do actual shuffle, per deck
        (map (fn [[deck cards]]
-              [deck (shuffle cards)]))
+              [deck (rng/shuffle cards)]))
        (into {})))
 
 (defn add-to-deck-queue
@@ -49,7 +50,7 @@
         new-deck (->> retained
                       (set/difference cards)
                       (filter #(= deck (:deck %)))
-                      shuffle)]
+                      rng/shuffle)]
     (assoc-in game-state [:card-queue deck] new-deck)))
 
 (defn- draw-card
