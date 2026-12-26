@@ -81,11 +81,11 @@
        (= [:roll :double] (take 2 (:means tx)))))
 
 (defn- play
-  "Plays a whole game a step at a time, counting jail escapes by
+  "Plays 600 steps of a game, counting jail escapes by
   doubles, and rolls made later in those same turns."
   [seed]
   (rng/with-seed seed
-    (loop [state   (core/init-game-state [:steady :cautious :shark])
+    (loop [state   (core/init-game-state (repeat 3 {:function decide}))
            steps   0
            escaped false
            counts  {:escapes 0 :extra-rolls 0}]
@@ -94,6 +94,8 @@
         (let [after   (core/advance-board state)
               txs     (drop (count (:transactions state)) (:transactions after))
               escape? (some escaped-by-doubles? txs)
+              ;; Still in the turn that `state` was in. Ending a turn
+              ;; empties the dice rolls
               same?   (and (= (turn-of state) (turn-of after))
                            (seq (get-in after [:current-turn :dice-rolls])))]
           (recur after
@@ -104,7 +106,7 @@
                    (and escaped (some #(= :roll (:type %)) txs))
                    (update :extra-rolls inc))))))))
 
-(deftest no-extra-rolls-in-full-games
+(deftest no-extra-rolls-over-many-turns
   (let [totals (apply merge-with + (pmap play (seeds 25)))]
     (is (pos? (:escapes totals)))
     (is (zero? (:extra-rolls totals)))))
