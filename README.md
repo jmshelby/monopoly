@@ -99,6 +99,9 @@ This engine is implemented as a game state that goes through iterative "advancem
                   ;; All the dice rolls from the current turn player,
                   ;; multiple because doubles get another roll
                   :dice-rolls []
+                  ;; Opt - when doubles got the player out of jail this
+                  ;; turn, which don't get another roll
+                  :jail-escape? true
                   ;; Opt - when needing to raise funds for a player
                   :raise-funds 999}
 

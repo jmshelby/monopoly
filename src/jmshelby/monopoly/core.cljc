@@ -183,8 +183,11 @@
       (let [jail-spell (:jail-spell player)
             last-roll  (->> current-turn :dice-rolls last)
             can-roll?  (or (nil? last-roll)
+                           ;; Doubles earn another roll, unless they were
+                           ;; thrown to get out of jail
                            (and (vector? last-roll)
-                                (apply = last-roll)))
+                                (apply = last-roll)
+                                (not (:jail-escape? current-turn))))
             can-build? (util/can-buy-house? game-state)
             actions    (->> (vector
                               ;; TODO - "Done" should not always be an available action,

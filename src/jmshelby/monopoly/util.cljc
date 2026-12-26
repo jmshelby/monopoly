@@ -174,6 +174,7 @@
   (-> game-state
       ;; Remove dice rolls
       (assoc-in [:current-turn :dice-rolls] [])
+      (update :current-turn dissoc :jail-escape?)
       ;; Get/Set next player ID
       (assoc-in [:current-turn :player]
                 (-> game-state next-player :id))))
@@ -259,9 +260,10 @@
               (append-tx {:type   :bail
                           :player player-id
                           :means  [:roll :double new-roll]})
-              ;; TODO - Somehow need to signal that they don't get another
-              ;;        roll, because a double thrown while in jail doesn't
-              ;;        grant that priviledge
+              ;; A double thrown to get out of jail doesn't earn another
+              ;; roll. Mark this before the roll, since the roll can end
+              ;; the turn (back to jail), which clears it
+              (assoc-in [:current-turn :jail-escape?] true)
               (apply-dice-roll new-roll))
 
           ;; Not a double, third attempt.
