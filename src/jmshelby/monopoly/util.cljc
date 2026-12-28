@@ -1202,9 +1202,11 @@
 
 (defn can-sell-any-house?
   "Check if current player can sell any house on any of their properties."
-  [game-state player]
-  (->> player :properties keys
-       (some #(first (can-sell-house? game-state player %)))
+  [_game-state player]
+  ;; Any house will do: the property with the most houses in its
+  ;; group can always sell one (see can-sell-house?)
+  (->> player :properties vals
+       (some #(pos? (:house-count % 0)))
        boolean))
 
 (defn can-mortgage-any-property?

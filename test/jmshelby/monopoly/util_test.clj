@@ -564,3 +564,14 @@
                  ((juxt :owner :group-monopoly? :group-owned-count) (details after prop)))))))
     (testing "only the given players"
       (is (empty? (u/owned-property-details before [(second (:players before))]))))))
+
+(deftest can-sell-any-house-agrees-with-can-sell-house
+  (dotimes [seed 12]
+    (loop [state (c/rand-game-state [:shark :steady :impulsive] 1 {:seed seed})
+           steps 0]
+      (doseq [player (:players state)]
+        (is (= (boolean (some #(first (u/can-sell-house? state player %)) (keys (:properties player))))
+               (u/can-sell-any-house? state player))))
+      (when (< steps 40)
+        (recur (c/rand-game-state [:shark :steady :impulsive] (* 25 (inc steps)) {:seed seed})
+               (inc steps))))))
