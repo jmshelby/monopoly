@@ -119,16 +119,24 @@
   to have a monopoly. "
   (memoize *street-group-counts))
 
-(defn jail-cell-index
-  "Given a board definition, return the ordinal
+(def group->names
+  "[Cached Version]
+  Given a board definition, return a map of property
+  group -> set of the property names in it."
+  (memoize
+   (fn [board]
+     (update-vals (group-by :group-name (:properties board))
+                  #(set (map :name %))))))
+
+(def jail-cell-index
+  "[Cached Version]
+  Given a board definition, return the ordinal
   index on the board of the \"jail\" type cell."
-  [board]
-  (->> board :cells
-       (map-indexed (fn [idx c]
-                      (assoc c :cell-index idx)))
-       (filter #(= :jail (:type %)))
-       first
-       :cell-index))
+  (memoize
+   (fn [board]
+     (->> board :cells
+          (keep-indexed (fn [idx c] (when (= :jail (:type c)) idx)))
+          first))))
 
 ;; ======= Board Logistics =====================
 
@@ -488,9 +496,7 @@
   NOTE - This does not handle correct mortgaged property rules yet"
   [game-state property & {:keys [tx-context] :or {tx-context {:reason :property-declined}}}]
   (let [;; Get property definition from board
-        property-def (->> game-state :board :properties
-                          (filter #(= property (:name %)))
-                          first)
+        property-def (get (board-prop->def (:board game-state)) property)
         ;; Establish random player call ordering (include ALL players, even the one who declined)
         current-player-id (get-in game-state [:current-turn :player])
         auction-players (->> game-state :players
@@ -667,9 +673,7 @@
         owned          (owned-property-details game-state)
         ;; Get the definition of the current cell *if* it's a property
         property       (and (-> current-cell :type (= :property))
-                            (->> board :properties
-                                 (filter #(= (:name %) (:name current-cell)))
-                                 first))]
+                            (get (board-prop->def board) (:name current-cell)))]
 
     ;; Make sure this is a property
     (when-not property
@@ -774,9 +778,7 @@
         ;; Get the definition of the current cell *if* it's a property
         current-cell   (get-in board [:cells cell-residency])
         on-prop        (and (-> current-cell :type (= :property))
-                            (->> board :properties
-                                 (filter #(= (:name %) (:name current-cell)))
-                                 first))
+                            (get (board-prop->def board) (:name current-cell)))
         owned-props    (owned-property-details game-state)
         owned-prop     (get owned-props (:name on-prop))]
     ;; Only return if rent is actually owed
@@ -1094,9 +1096,7 @@
   (let [{player-id :id
          pidx      :player-index} player
         ;; Get property definition
-        property       (->> game-state :board :properties
-                            (filter #(= property-name (:name %)))
-                            first)
+        property       (get (board-prop->def (:board game-state)) property-name)
         mortgage-price (:mortgage property)
         prop-state     (get-in player [:properties property-name])]
 
@@ -1155,9 +1155,7 @@
   (let [{player-id :id
          pidx      :player-index} player
         ;; Get property definition
-        property       (->> game-state :board :properties
-                            (filter #(= property-name (:name %)))
-                            first)
+        property       (get (board-prop->def (:board game-state)) property-name)
         unmortgage-price (unmortgage-cost (:mortgage property))
         prop-state       (get-in player [:properties property-name])]
 
@@ -1226,9 +1224,7 @@
                              (map first))]
     (->> mortgaged-props
          (some (fn [prop-name]
-                 (let [property (->> game-state :board :properties
-                                     (filter #(= prop-name (:name %)))
-                                     first)
+                 (let [property (get (board-prop->def (:board game-state)) prop-name)
                        cost     (unmortgage-cost (:mortgage property))]
                    (>= (:cash player) cost))))
          boolean)))

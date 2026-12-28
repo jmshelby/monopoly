@@ -71,12 +71,7 @@
   (let [player-id    (:id player)
         group->count (util/street-group-counts (:board game-state))
         ;; Map group name -> set of prop names
-        group->names (->> game-state :board
-                          :properties
-                          (filter #(= :street (:type %)))
-                          (group-by :group-name)
-                          (map (fn [[k coll]] [k (->> coll (map :name) set)]))
-                          (into {}))
+        group->names (util/group->names (:board game-state))
         owned-props  (util/owned-property-details game-state)
         taken-props  (->> owned-props
                           (remove #(= player-id (:owner %)))

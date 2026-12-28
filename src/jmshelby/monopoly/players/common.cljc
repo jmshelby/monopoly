@@ -27,10 +27,7 @@
 (defn group-members
   "Set of property names in a street group"
   [game-state group-name]
-  (->> game-state :board :properties
-       (filter #(= group-name (:group-name %)))
-       (map :name)
-       set))
+  (get (util/group->names (:board game-state)) group-name #{}))
 
 (defn unmortgage-cost
   "Cost to lift a mortgage (110%, rounded up). Delegates to the
