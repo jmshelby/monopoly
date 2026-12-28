@@ -506,3 +506,36 @@
     (is (= [a] (txs {} [a])))
     (is (vector? (txs {} [a])))
     (is (thrown? Exception (txs {:transactions []} [:not-a-tx])))))
+
+;; ======= Memoize =============================
+
+(deftest memoize-lru-test
+  (let [calls  (atom [])
+        cached (u/memoize-lru (fn [& args]
+                                (swap! calls conj args)
+                                (when (= [:bad] args) (throw (ex-info "bad" {})))
+                                (when-not (= [:nothing] args) (vec args)))
+                              2)
+        calls-for (fn [& argss]
+                    (reset! calls [])
+                    (doseq [args argss] (is (= (vec args) (apply cached args))))
+                    @calls)]
+    (testing "remembers results, by all arguments"
+      (is (= [[1] [1 2]] (calls-for [1] [1] [1 2] [1] [1 2]))))
+    (testing "drops the one that wasn't used for the longest time"
+      (is (= [[3]] (calls-for [1] [3] [1] [3])))
+      (is (= [[1 2] [3]] (calls-for [1] [1 2] [1] [3]))))
+    (testing "remembers nil"
+      (reset! calls [])
+      (is (= [nil nil] [(cached :nothing) (cached :nothing)]))
+      (is (= 1 (count @calls))))
+    (testing "doesn't remember errors"
+      (reset! calls [])
+      (dotimes [_ 2] (is (thrown-with-msg? Exception #"bad" (cached :bad))))
+      (is (= 2 (count @calls))))
+    (testing "without arguments"
+      (is (= [nil] (calls-for [] []))))))
+
+(deftest memoize-lru-with-many-threads
+  (let [cached (u/memoize-lru inc 5)]
+    (is (every? true? (pmap (fn [n] (= (inc (mod n 9)) (cached (mod n 9)))) (range 2000))))))

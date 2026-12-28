@@ -1,7 +1,6 @@
 (ns jmshelby.monopoly.util
   (:require [clojure.set :as set]
-            [jmshelby.monopoly.rng :as rng]
-            #?(:clj [clojure.core.memoize :as memo])))
+            [jmshelby.monopoly.rng :as rng]))
 
 ;; ======= General =============================
 
@@ -37,6 +36,47 @@
   "Return a random dice roll of n # of dice"
   [n]
   (vec (repeatedly n #(inc (rng/rand-int 6)))))
+
+;; ======= Memoize =============================
+
+(defn- used-now
+  "Marks args as the last ones used, with their value"
+  [{:keys [clock] :as cache} args value]
+  (let [now (inc clock)]
+    (-> cache
+        (assoc :clock now)
+        (update :by-use dissoc (get-in cache [:entries args :used]))
+        (assoc-in [:by-use now] args)
+        (assoc-in [:entries args] {:value value :used now}))))
+
+(defn- drop-oldest
+  "Without the entry that wasn't used for the longest time, if there
+  are more than the limit"
+  [{:keys [entries by-use] :as cache} limit]
+  (if (< limit (count entries))
+    (let [[used args] (first by-use)]
+      (-> cache
+          (update :by-use dissoc used)
+          (update :entries dissoc args)))
+    cache))
+
+(defn memoize-lru
+  "Like memoize, but keeps at most limit results: the last ones used.
+  Works the same in Clojure and ClojureScript."
+  [f limit]
+  (let [cache (atom {:clock   0             ; counts uses
+                     :entries {}            ; args -> {:value :used}
+                     :by-use  (sorted-map)  ; :used -> args
+                     })]
+    (fn [& args]
+      (let [{:keys [clock entries]} @cache
+            use! (fn [value]
+                   (swap! cache #(-> % (used-now args value) (drop-oldest limit)))
+                   value)]
+        (if-let [{:keys [value used]} (get entries args)]
+          ;; Often the same args many times in a row
+          (if (= clock used) value (use! value))
+          (use! (apply f args)))))))
 
 ;; ======= Definition Derivations ==============
 
@@ -406,14 +446,16 @@
           ;; states have to give the same order
           (in-board-order board)))))
 
-#?(:clj
-   (def owned-property-details
-     ;; LRU cache with max 1000 entries to prevent memory leaks
-     (memo/lru *owned-property-details :lru/threshold 1000))
-   :cljs
-   (def owned-property-details
-     ;; Basic memoization for ClojureScript
-     (memoize *owned-property-details)))
+(def owned-property-details
+  "[Cached Version]
+  Given a game-state, return the set of owned property
+  details as a map of prop ID -> owned state with attached:
+    - owner ID
+    - monopoly? (if a street type, does owner have a monopoly)
+    - property details/definition"
+  (memoize-lru *owned-property-details
+               ;; A browser tab has much less memory
+               #?(:clj 1000 :cljs 32)))
 
 (defn player-property-sell-worth
   "Given a game-state, and a player ID, calculate and return the player's \"sell worth\" as a cash integer.
