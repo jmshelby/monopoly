@@ -387,57 +387,40 @@
        (mapcat :properties)
        (map key) set))
 
-(defn- in-board-order
-  "A map keyed by property name, rebuilt in the order of the board"
-  [board props]
-  (into {} (keep #(find props (:name %))) (:properties board)))
-
-;; TODO - Is a better name owned-properties-details?
-;; TODO - this seems to be the most called, and most time spent of the functions ...
 (defn- *owned-property-details
   "Given a board, and who owns what as [player-id properties] pairs,
   see owned-property-details."
   [board holdings]
-  (let [;; Prep static aggs
-        street-group->count
-        (street-group-counts board)
-       ;; First pass, basic assembly of info
-        props (mapcat (fn [[player-id properties]]
-                        (map (fn [[prop-name owner-state]]
-                               [prop-name
-                                (assoc owner-state
-                                       :owner player-id
-                                      ;; TODO - Performance: cache key by property names for this
-                                       :def (->> board :properties
-                                                 (filter #(= prop-name (:name %)))
-                                                 first))])
-                             properties))
-                      holdings)]
-   ;; Derive/Attach monopoly status to each street type
-    (->> props
-         (map (fn [[prop-name deets]]
-                (let [type-owned        (->> props (map second)
-                                             (filter #(= (:owner %) (:owner deets)))
-                                             (map :def)
-                                             (filter #(= (:type %) (-> deets :def :type))))
-                      type-owned-count  (count type-owned)
-                      group-owned-count (->> type-owned
-                                             (filter #(= (:group-name %) (-> deets :def :group-name)))
-                                             count)]
-                  [prop-name
-                   (assoc deets
-                          :type-owned-count type-owned-count
-                          :group-owned-count group-owned-count
-                          :group-monopoly?
-                          (= group-owned-count
-                            ;; Number required for a monopoly, by this group
-                            ;; TODO - this assumes that only one type of prop has a group name
-                             (street-group->count (-> deets :def :group-name))))])))
-         (into {})
-         ;; Always in board order. Small maps keep the order they were
-         ;; built in, and players often take the first match, so equal
-         ;; states have to give the same order
-         (in-board-order board))))
+  (let [prop->def           (board-prop->def board)
+        street-group->count (street-group-counts board)
+        owned               (for [[player-id properties] holdings
+                                  [prop-name state]      properties]
+                              [prop-name (assoc state
+                                                :owner player-id
+                                                :def (prop->def prop-name))])
+        ;; How many each player owns, of a type and of a group in it
+        by-type             (fn [{:keys [owner def]}] [owner (:type def)])
+        by-group            (fn [{:keys [owner def]}] [owner (:type def) (:group-name def)])
+        type-counts         (frequencies (map (comp by-type second) owned))
+        group-counts        (frequencies (map (comp by-group second) owned))
+        details             (into {} owned)]
+    ;; Always in board order. Small maps keep the order they were
+    ;; built in, and players often take the first match, so equal
+    ;; states have to give the same order
+    (into {}
+          (keep (fn [{prop-name :name}]
+                  (when-let [deets (details prop-name)]
+                    (let [group-owned-count (group-counts (by-group deets))]
+                      [prop-name
+                       (assoc deets
+                              :type-owned-count (type-counts (by-type deets))
+                              :group-owned-count group-owned-count
+                              :group-monopoly?
+                              (= group-owned-count
+                                 ;; Number required for a monopoly, by this group
+                                 ;; TODO - this assumes that only one type of prop has a group name
+                                 (street-group->count (-> deets :def :group-name))))]))))
+          (:properties board))))
 
 (def ^:private cached-property-details
   (memoize-lru *owned-property-details
