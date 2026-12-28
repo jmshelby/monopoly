@@ -493,3 +493,16 @@
         on-board (filter owned (map :name (:properties defs/board)))]
     (doseq [gained [on-board (reverse on-board) (sort on-board)]]
       (is (= on-board (keys (u/owned-property-details (owning gained))))))))
+
+;; ======= Transactions ========================
+
+(deftest append-tx-adds-to-the-end
+  (let [txs #(:transactions (apply u/append-tx %1 %2))
+        [a b c d] (map #(hash-map :type %) [:a :b :c :d])]
+    (doseq [before [[a] (list a) (map identity [a])]
+            :let   [after (txs {:transactions before} [b nil [c d]])]]
+      (is (= [a b c d] after))
+      (is (vector? after)))
+    (is (= [a] (txs {} [a])))
+    (is (vector? (txs {} [a])))
+    (is (thrown? Exception (txs {:transactions []} [:not-a-tx])))))

@@ -114,9 +114,11 @@
                                  "Appending a tx requires a map or collection of maps"
                                  {:type-given (type tx)})))))
              vec)]
-    ;; For now we have to ensure we are concat'ing a vector with a vector...
-    ;; TODO - Not sure where it's changing, is this fine to keep this way?
-    (update game-state :transactions (comp vec concat) prepped)))
+    ;; Adds to the vector that's there. Copying it would cost more with every
+    ;; transaction, and states couldn't share their history.
+    (update game-state :transactions
+            (fn [so-far]
+              (into (if (vector? so-far) so-far (vec so-far)) prepped)))))
 
 ;; ======= Player Management ===================
 
