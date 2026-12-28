@@ -196,11 +196,12 @@
   "Given a game-state, return player with given ID.
   Includes the index of the player"
   [{:keys [players]} id]
-  (->> players
-       ;; Attach ordinal
-       (map-indexed (fn [idx p] (assoc p :player-index idx)))
-       (filter #(= id (:id %)))
-       first))
+  ;; Called all the time, so it only touches the player it's after
+  (reduce-kv (fn [_ idx player]
+               (when (= id (:id player))
+                 (reduced (assoc player :player-index idx))))
+             nil
+             (if (vector? players) players (vec players))))
 
 (defn other-players
   "Given a game-state and a player ID, return a collection

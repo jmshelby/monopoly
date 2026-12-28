@@ -575,3 +575,11 @@
       (when (< steps 40)
         (recur (c/rand-game-state [:shark :steady :impulsive] (* 25 (inc steps)) {:seed seed})
                (inc steps))))))
+
+(deftest player-by-id-test
+  (let [state (c/init-game-state 3)]
+    (doseq [players [(:players state) (seq (:players state))]
+            :let    [state (assoc state :players players)]]
+      (is (= [["A" 0] ["B" 1] ["C" 2]]
+             (map (comp (juxt :id :player-index) #(u/player-by-id state %)) ["A" "B" "C"])))
+      (is (nil? (u/player-by-id state "D"))))))
