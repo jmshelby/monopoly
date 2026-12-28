@@ -274,19 +274,30 @@
          (some #(completes-group? game-state from %))
          boolean)))
 
+(defn- offers-made
+  "Every offer the player has made in this game, as [to asking offering].
+  (Read from the transactions the engine logs for proposals.)"
+  [game-state player-id]
+  (into #{}
+        (comp (filter #(and (= :trade (:type %))
+                            (= :proposal (:status %))
+                            (= player-id (:from %))))
+              (map (juxt :to :asking :offering)))
+        (:transactions game-state)))
+
+(defn new-offers
+  "Of these offers, the ones the player hasn't made before in this
+  game. Goes through the game's transactions only once, however many
+  offers there are."
+  [game-state player-id offers]
+  (let [made (delay (offers-made game-state player-id))]
+    (remove #(contains? @made ((juxt :trade/to-player :trade/asking :trade/offering) %))
+            offers)))
+
 (defn already-proposed?
-  "Has this exact offer been made before in this game?
-  (Mirrors the transaction the engine logs for a proposal.)"
+  "Has this exact offer been made before in this game?"
   [game-state player-id offer]
-  (let [tx {:type     :trade
-            :status   :proposal
-            :to       (:trade/to-player offer)
-            :from     player-id
-            :asking   (:trade/asking offer)
-            :offering (:trade/offering offer)}]
-    (->> (:transactions game-state)
-         (some #(= tx %))
-         boolean)))
+  (empty? (new-offers game-state player-id [offer])))
 
 (defn tradeable?
   "Can this property be traded right now? (The engine only

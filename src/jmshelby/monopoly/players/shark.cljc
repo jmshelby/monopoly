@@ -136,7 +136,7 @@
                      {:trade/to-player owner
                       :trade/asking    {:properties missing}
                       :trade/offering  offering}))))
-       (remove #(common/already-proposed? game-state player-id %))
+       (common/new-offers game-state player-id)
        first))
 
 ;; ======= Trades: answering ===================

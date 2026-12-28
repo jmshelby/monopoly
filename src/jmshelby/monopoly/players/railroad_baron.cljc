@@ -43,12 +43,13 @@
   [game-state player-id cash]
   (->> (common/opponents game-state player-id)
        (mapcat (fn [opp]
-                 (->> (:properties opp)
-                      (filter (fn [[prop-name state]]
-                                (and (transit-prop? game-state prop-name)
-                                     (zero? (:house-count state 0)))))
-                      (map (fn [[prop-name _]] [opp prop-name])))))
-       (mapcat (fn [[opp prop-name]]
+                 (let [spare (delay (spare-streets game-state player-id (:id opp)))]
+                   (->> (:properties opp)
+                        (filter (fn [[prop-name state]]
+                                  (and (transit-prop? game-state prop-name)
+                                       (zero? (:house-count state 0)))))
+                        (map (fn [[prop-name _]] [opp spare prop-name]))))))
+       (mapcat (fn [[opp spare prop-name]]
                  (let [price (:price (common/prop-def game-state prop-name))]
                    (for [step offer-steps
                          :let [goal   (* step price)
@@ -57,7 +58,7 @@
                                                   (conj acc p)
                                                   (reduced acc)))
                                               []
-                                              (spare-streets game-state player-id (:id opp)))
+                                              @spare)
                                pvalue (reduce + 0 (map #(-> % :def :price) props))
                                need   (max 0 (int (- goal pvalue)))
                                spend  (max 0 (- cash cash-pile))]
@@ -68,7 +69,7 @@
                       :trade/offering  (cond-> {}
                                          (seq props) (assoc :properties (set (map #(-> % :def :name) props)))
                                          (pos? need) (assoc :cash need))}))))
-       (remove #(common/already-proposed? game-state player-id %))
+       (common/new-offers game-state player-id)
        first))
 
 (defn- take-turn
