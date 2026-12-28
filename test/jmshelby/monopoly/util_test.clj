@@ -539,3 +539,28 @@
 (deftest memoize-lru-with-many-threads
   (let [cached (u/memoize-lru inc 5)]
     (is (every? true? (pmap (fn [n] (= (inc (mod n 9)) (cached (mod n 9)))) (range 2000))))))
+
+(deftest owned-property-details-follow-every-change
+  (let [before  (owning [:boardwalk :park-place :reading-railroad])
+        details #(select-keys (get (u/owned-property-details %1) %2)
+                              [:owner :status :house-count :group-monopoly? :type-owned-count :group-owned-count])]
+    (is (= {:owner "A" :status :paid :house-count 0 :group-monopoly? true :type-owned-count 2 :group-owned-count 2}
+           (details before :boardwalk)))
+    (is (= 1 (:type-owned-count (details before :reading-railroad))))
+    (testing "what doesn't matter"
+      (is (= (u/owned-property-details before)
+             (u/owned-property-details (-> before
+                                           (assoc-in [:players 0 :cash] 1)
+                                           (u/append-tx {:type :roll}))))))
+    (testing "houses and mortgages"
+      (is (= 3 (:house-count (details (assoc-in before [:players 0 :properties :boardwalk :house-count] 3) :boardwalk))))
+      (is (= :mortgaged (:status (details (assoc-in before [:players 0 :properties :boardwalk :status] :mortgaged) :boardwalk)))))
+    (testing "another owner"
+      (let [after (-> before
+                      (update-in [:players 0 :properties] dissoc :park-place)
+                      (assoc-in [:players 1 :properties :park-place] {:status :paid :house-count 0}))]
+        (is (= [["A" false 1] ["B" false 1]]
+               (for [prop [:boardwalk :park-place]]
+                 ((juxt :owner :group-monopoly? :group-owned-count) (details after prop)))))))
+    (testing "only the given players"
+      (is (empty? (u/owned-property-details before [(second (:players before))]))))))

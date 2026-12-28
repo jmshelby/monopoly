@@ -395,67 +395,68 @@
 ;; TODO - Is a better name owned-properties-details?
 ;; TODO - this seems to be the most called, and most time spent of the functions ...
 (defn- *owned-property-details
-  "Given a game-state, return the set of owned property
-  details as a map of prop ID -> owned state with attached:
-    - owner ID
-    - monopoly? (if a street type, does owner have a monopoly)
-    - property details/definition"
-  ([game-state]
-   (*owned-property-details game-state
-                            (:players game-state)))
-  ([{:keys [board]}
-    players]
-   (let [;; Prep static aggs
-         street-group->count
-         (street-group-counts board)
-        ;; First pass, basic assembly of info
-         props (mapcat (fn [player]
-                         (map (fn [[prop-name owner-state]]
-                                [prop-name
-                                 (assoc owner-state
-                                        :owner (:id player)
-                                       ;; TODO - Performance: cache key by property names for this
-                                        :def (->> board :properties
-                                                  (filter #(= prop-name (:name %)))
-                                                  first))])
-                              (:properties player)))
-                       players)]
-    ;; Derive/Attach monopoly status to each street type
-     (->> props
-          (map (fn [[prop-name deets]]
-                 (let [type-owned        (->> props (map second)
-                                              (filter #(= (:owner %) (:owner deets)))
-                                              (map :def)
-                                              (filter #(= (:type %) (-> deets :def :type))))
-                       type-owned-count  (count type-owned)
-                       group-owned-count (->> type-owned
-                                              (filter #(= (:group-name %) (-> deets :def :group-name)))
-                                              count)]
-                   [prop-name
-                    (assoc deets
-                           :type-owned-count type-owned-count
-                           :group-owned-count group-owned-count
-                           :group-monopoly?
-                           (= group-owned-count
-                             ;; Number required for a monopoly, by this group
-                             ;; TODO - this assumes that only one type of prop has a group name
-                              (street-group->count (-> deets :def :group-name))))])))
-          (into {})
-          ;; Always in board order. Small maps keep the order they were
-          ;; built in, and players often take the first match, so equal
-          ;; states have to give the same order
-          (in-board-order board)))))
+  "Given a board, and who owns what as [player-id properties] pairs,
+  see owned-property-details."
+  [board holdings]
+  (let [;; Prep static aggs
+        street-group->count
+        (street-group-counts board)
+       ;; First pass, basic assembly of info
+        props (mapcat (fn [[player-id properties]]
+                        (map (fn [[prop-name owner-state]]
+                               [prop-name
+                                (assoc owner-state
+                                       :owner player-id
+                                      ;; TODO - Performance: cache key by property names for this
+                                       :def (->> board :properties
+                                                 (filter #(= prop-name (:name %)))
+                                                 first))])
+                             properties))
+                      holdings)]
+   ;; Derive/Attach monopoly status to each street type
+    (->> props
+         (map (fn [[prop-name deets]]
+                (let [type-owned        (->> props (map second)
+                                             (filter #(= (:owner %) (:owner deets)))
+                                             (map :def)
+                                             (filter #(= (:type %) (-> deets :def :type))))
+                      type-owned-count  (count type-owned)
+                      group-owned-count (->> type-owned
+                                             (filter #(= (:group-name %) (-> deets :def :group-name)))
+                                             count)]
+                  [prop-name
+                   (assoc deets
+                          :type-owned-count type-owned-count
+                          :group-owned-count group-owned-count
+                          :group-monopoly?
+                          (= group-owned-count
+                            ;; Number required for a monopoly, by this group
+                            ;; TODO - this assumes that only one type of prop has a group name
+                             (street-group->count (-> deets :def :group-name))))])))
+         (into {})
+         ;; Always in board order. Small maps keep the order they were
+         ;; built in, and players often take the first match, so equal
+         ;; states have to give the same order
+         (in-board-order board))))
 
-(def owned-property-details
+(def ^:private cached-property-details
+  (memoize-lru *owned-property-details
+               ;; A browser tab has much less memory
+               #?(:clj 1000 :cljs 32)))
+
+(defn owned-property-details
   "[Cached Version]
   Given a game-state, return the set of owned property
   details as a map of prop ID -> owned state with attached:
     - owner ID
     - monopoly? (if a street type, does owner have a monopoly)
     - property details/definition"
-  (memoize-lru *owned-property-details
-               ;; A browser tab has much less memory
-               #?(:clj 1000 :cljs 32)))
+  ([game-state]
+   (owned-property-details game-state (:players game-state)))
+  ([{:keys [board]} players]
+   ;; Cached by nothing but what the answer depends on. Most of what
+   ;; happens in a game doesn't change who owns what.
+   (cached-property-details board (mapv (juxt :id :properties) players))))
 
 (defn player-property-sell-worth
   "Given a game-state, and a player ID, calculate and return the player's \"sell worth\" as a cash integer.
