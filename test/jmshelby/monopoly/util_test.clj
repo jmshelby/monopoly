@@ -478,3 +478,18 @@
       (testing (str "mortgage " mortgage)
         (is (= cost (u/unmortgage-cost mortgage)))
         (is (= fee (u/mortgage-interest-fee mortgage)))))))
+
+;; ======= Owned property details ==============
+
+(defn- owning
+  "A game state where player A owns these properties, gained in this order"
+  [prop-names]
+  (reduce #(assoc-in %1 [:players 0 :properties %2] {:status :paid :house-count 0})
+          (c/init-game-state 2)
+          prop-names))
+
+(deftest owned-property-details-come-in-board-order
+  (let [owned    #{:mediterranean-ave :reading-railroad :oriental-ave :electric-company :boardwalk}
+        on-board (filter owned (map :name (:properties defs/board)))]
+    (doseq [gained [on-board (reverse on-board) (sort on-board)]]
+      (is (= on-board (keys (u/owned-property-details (owning gained))))))))

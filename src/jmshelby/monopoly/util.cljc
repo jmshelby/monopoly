@@ -345,6 +345,11 @@
        (mapcat :properties)
        (map key) set))
 
+(defn- in-board-order
+  "A map keyed by property name, rebuilt in the order of the board"
+  [board props]
+  (into {} (keep #(find props (:name %))) (:properties board)))
+
 ;; TODO - Is a better name owned-properties-details?
 ;; TODO - this seems to be the most called, and most time spent of the functions ...
 (defn- *owned-property-details
@@ -393,7 +398,11 @@
                              ;; Number required for a monopoly, by this group
                              ;; TODO - this assumes that only one type of prop has a group name
                               (street-group->count (-> deets :def :group-name))))])))
-          (into {})))))
+          (into {})
+          ;; Always in board order. Small maps keep the order they were
+          ;; built in, and players often take the first match, so equal
+          ;; states have to give the same order
+          (in-board-order board)))))
 
 #?(:clj
    (def owned-property-details
