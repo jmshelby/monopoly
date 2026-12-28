@@ -64,19 +64,22 @@
   "Like memoize, but keeps at most limit results: the last ones used.
   Works the same in Clojure and ClojureScript."
   [f limit]
-  (let [cache (atom {:clock   0             ; counts uses
-                     :entries {}            ; args -> {:value :used}
-                     :by-use  (sorted-map)  ; :used -> args
-                     })]
+  (let [cache  (atom {:clock   0             ; counts uses
+                      :entries {}            ; args -> {:value :used}
+                      :by-use  (sorted-map)  ; :used -> args
+                      })
+        ;; Often the same args many times in a row. Comparing them is
+        ;; faster than looking them up, which takes their hash.
+        latest (volatile! nil)]
     (fn [& args]
-      (let [{:keys [clock entries]} @cache
-            use! (fn [value]
-                   (swap! cache #(-> % (used-now args value) (drop-oldest limit)))
-                   value)]
-        (if-let [{:keys [value used]} (get entries args)]
-          ;; Often the same args many times in a row
-          (if (= clock used) value (use! value))
-          (use! (apply f args)))))))
+      (let [[latest-args latest-value :as found] @latest]
+        (if (and found (= args latest-args))
+          latest-value
+          (let [entry (get-in @cache [:entries args])
+                value (if entry (:value entry) (apply f args))]
+            (swap! cache #(-> % (used-now args value) (drop-oldest limit)))
+            (vreset! latest [args value])
+            value))))))
 
 ;; ======= Definition Derivations ==============
 
