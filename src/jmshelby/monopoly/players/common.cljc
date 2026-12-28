@@ -159,7 +159,7 @@
   [game-state player-id]
   (let [props (my-props game-state player-id)
         by-name (into {} (map (juxt #(-> % :def :name) identity) props))]
-    (->> (util/potential-house-purchases props)
+    (->> (util/house-purchases game-state player-id)
          (map (fn [[group prop-name price]]
                 {:group       group
                  :name        prop-name

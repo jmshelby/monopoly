@@ -434,24 +434,29 @@
                                  (street-group->count (-> deets :def :group-name))))]))))
           (:properties board))))
 
-(def ^:private cached-property-details
-  (memoize-lru *owned-property-details
-               ;; A browser tab has much less memory
-               #?(:clj 1000 :cljs 32)))
+(defn- cached-by-ownership
+  "A cached version of f, which gets a board, and who owns what as
+  [player-id properties] pairs. The result takes a game-state, and
+  optionally the players to look at. Most of what happens in a game
+  doesn't change who owns what, so the cache is used a lot."
+  [f]
+  (let [cached (memoize-lru f
+                            ;; A browser tab has much less memory
+                            #?(:clj 1000 :cljs 32))]
+    (fn
+      ([{:keys [board players]}]
+       (cached board (mapv (juxt :id :properties) players)))
+      ([{:keys [board]} players]
+       (cached board (mapv (juxt :id :properties) players))))))
 
-(defn owned-property-details
+(def owned-property-details
   "[Cached Version]
   Given a game-state, return the set of owned property
   details as a map of prop ID -> owned state with attached:
     - owner ID
     - monopoly? (if a street type, does owner have a monopoly)
     - property details/definition"
-  ([game-state]
-   (owned-property-details game-state (:players game-state)))
-  ([{:keys [board]} players]
-   ;; Cached by nothing but what the answer depends on. Most of what
-   ;; happens in a game doesn't change who owns what.
-   (cached-property-details board (mapv (juxt :id :properties) players))))
+  (cached-by-ownership *owned-property-details))
 
 (defn player-property-sell-worth
   "Given a game-state, and a player ID, calculate and return the player's \"sell worth\" as a cash integer.
@@ -799,26 +804,30 @@
 
 ;; ----- Building Inventory Management ---------
 
-(defn houses-in-play
-  "Given a game-state, count total houses currently on properties"
-  [game-state]
-  (->> game-state
-       :players
-       (mapcat :properties)
-       (map second)
-       (filter #(< (:house-count % 0) 5)) ; Houses (not hotels)
-       (map :house-count)
-       (apply +)))
+(defn- house-counts
+  "The house count of every property that's owned"
+  [holdings]
+  (for [[_ properties] holdings
+        [_ state]      properties]
+    (:house-count state 0)))
 
-(defn hotels-in-play
-  "Given a game-state, count total hotels currently on properties"
-  [game-state]
-  (->> game-state
-       :players
-       (mapcat :properties)
-       (map second)
-       (filter #(= (:house-count % 0) 5)) ; Hotels (5 houses = hotel)
-       count))
+(def houses-in-play
+  "[Cached Version]
+  Given a game-state, count total houses currently on properties"
+  (cached-by-ownership
+   (fn [_board holdings]
+     (->> (house-counts holdings)
+          (filter #(< % 5)) ; Houses (not hotels)
+          (apply +)))))
+
+(def hotels-in-play
+  "[Cached Version]
+  Given a game-state, count total hotels currently on properties"
+  (cached-by-ownership
+   (fn [_board holdings]
+     (->> (house-counts holdings)
+          (filter #(= % 5)) ; Hotels (5 houses = hotel)
+          count))))
 
 (defn houses-available
   "Return number of houses available from bank inventory"
@@ -916,6 +925,21 @@
                  (-> deets :def :name)
                  (-> deets :def :house-price)])))))
 
+(def ^:private player->house-purchases
+  "[Cached Version]
+  Given a game-state, a map of player ID -> what
+  potential-house-purchases gives for their properties"
+  (cached-by-ownership
+   (fn [board holdings]
+     (update-vals (group-by :owner (vals (*owned-property-details board holdings)))
+                  (comp vec potential-house-purchases)))))
+
+(defn house-purchases
+  "Every house the player could add under the even-building rules,
+  as [group property price] tuples"
+  [game-state player-id]
+  (get (player->house-purchases game-state) player-id []))
+
 (defn can-buy-house?
   "Given a game-state, return wether or not the
   current player is in the position to buy a house or not [bool].
@@ -927,11 +951,7 @@
   ([game-state]
    (let [{player-id :id
           cash      :cash} (current-player game-state)
-         potential         (->> game-state
-                                owned-property-details
-                                (map second)
-                                (filter #(= player-id (:owner %)))
-                                potential-house-purchases)
+         potential         (house-purchases game-state player-id)
          cheapest          (->> potential
                                 (sort-by #(nth % 2))
                                 first)]
@@ -945,11 +965,7 @@
   ([game-state prop-name]
    (let [{player-id :id
           cash      :cash} (current-player game-state)
-         potential         (->> game-state
-                                owned-property-details
-                                (map second)
-                                (filter #(= player-id (:owner %)))
-                                potential-house-purchases)
+         potential         (house-purchases game-state player-id)
          single-prop       (->> potential
                                 (filter #(= prop-name (second %)))
                                 first)]
