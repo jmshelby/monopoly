@@ -478,3 +478,108 @@
       (testing (str "mortgage " mortgage)
         (is (= cost (u/unmortgage-cost mortgage)))
         (is (= fee (u/mortgage-interest-fee mortgage)))))))
+
+;; ======= Owned property details ==============
+
+(defn- owning
+  "A game state where player A owns these properties, gained in this order"
+  [prop-names]
+  (reduce #(assoc-in %1 [:players 0 :properties %2] {:status :paid :house-count 0})
+          (c/init-game-state 2)
+          prop-names))
+
+(deftest owned-property-details-come-in-board-order
+  (let [owned    #{:mediterranean-ave :reading-railroad :oriental-ave :electric-company :boardwalk}
+        on-board (filter owned (map :name (:properties defs/board)))]
+    (doseq [gained [on-board (reverse on-board) (sort on-board)]]
+      (is (= on-board (keys (u/owned-property-details (owning gained))))))))
+
+;; ======= Transactions ========================
+
+(deftest append-tx-adds-to-the-end
+  (let [txs #(:transactions (apply u/append-tx %1 %2))
+        [a b c d] (map #(hash-map :type %) [:a :b :c :d])]
+    (doseq [before [[a] (list a) (map identity [a])]
+            :let   [after (txs {:transactions before} [b nil [c d]])]]
+      (is (= [a b c d] after))
+      (is (vector? after)))
+    (is (= [a] (txs {} [a])))
+    (is (vector? (txs {} [a])))
+    (is (thrown? Exception (txs {:transactions []} [:not-a-tx])))))
+
+;; ======= Memoize =============================
+
+(deftest memoize-lru-test
+  (let [calls  (atom [])
+        cached (u/memoize-lru (fn [& args]
+                                (swap! calls conj args)
+                                (when (= [:bad] args) (throw (ex-info "bad" {})))
+                                (when-not (= [:nothing] args) (vec args)))
+                              2)
+        calls-for (fn [& argss]
+                    (reset! calls [])
+                    (doseq [args argss] (is (= (vec args) (apply cached args))))
+                    @calls)]
+    (testing "remembers results, by all arguments"
+      (is (= [[1] [1 2]] (calls-for [1] [1] [1 2] [1] [1 2]))))
+    (testing "drops the one that wasn't used for the longest time"
+      (is (= [[3]] (calls-for [1] [3] [1] [3])))
+      (is (= [[1 2] [3]] (calls-for [1] [1 2] [1] [3]))))
+    (testing "remembers nil"
+      (reset! calls [])
+      (is (= [nil nil] [(cached :nothing) (cached :nothing)]))
+      (is (= 1 (count @calls))))
+    (testing "doesn't remember errors"
+      (reset! calls [])
+      (dotimes [_ 2] (is (thrown-with-msg? Exception #"bad" (cached :bad))))
+      (is (= 2 (count @calls))))
+    (testing "without arguments"
+      (is (= [nil] (calls-for [] []))))))
+
+(deftest memoize-lru-with-many-threads
+  (let [cached (u/memoize-lru inc 5)]
+    (is (every? true? (pmap (fn [n] (= (inc (mod n 9)) (cached (mod n 9)))) (range 2000))))))
+
+(deftest owned-property-details-follow-every-change
+  (let [before  (owning [:boardwalk :park-place :reading-railroad])
+        details #(select-keys (get (u/owned-property-details %1) %2)
+                              [:owner :status :house-count :group-monopoly? :type-owned-count :group-owned-count])]
+    (is (= {:owner "A" :status :paid :house-count 0 :group-monopoly? true :type-owned-count 2 :group-owned-count 2}
+           (details before :boardwalk)))
+    (is (= 1 (:type-owned-count (details before :reading-railroad))))
+    (testing "what doesn't matter"
+      (is (= (u/owned-property-details before)
+             (u/owned-property-details (-> before
+                                           (assoc-in [:players 0 :cash] 1)
+                                           (u/append-tx {:type :roll}))))))
+    (testing "houses and mortgages"
+      (is (= 3 (:house-count (details (assoc-in before [:players 0 :properties :boardwalk :house-count] 3) :boardwalk))))
+      (is (= :mortgaged (:status (details (assoc-in before [:players 0 :properties :boardwalk :status] :mortgaged) :boardwalk)))))
+    (testing "another owner"
+      (let [after (-> before
+                      (update-in [:players 0 :properties] dissoc :park-place)
+                      (assoc-in [:players 1 :properties :park-place] {:status :paid :house-count 0}))]
+        (is (= [["A" false 1] ["B" false 1]]
+               (for [prop [:boardwalk :park-place]]
+                 ((juxt :owner :group-monopoly? :group-owned-count) (details after prop)))))))
+    (testing "only the given players"
+      (is (empty? (u/owned-property-details before [(second (:players before))]))))))
+
+(deftest can-sell-any-house-agrees-with-can-sell-house
+  (dotimes [seed 12]
+    (loop [state (c/rand-game-state [:shark :steady :impulsive] 1 {:seed seed})
+           steps 0]
+      (doseq [player (:players state)]
+        (is (= (boolean (some #(first (u/can-sell-house? state player %)) (keys (:properties player))))
+               (u/can-sell-any-house? state player))))
+      (when (< steps 40)
+        (recur (c/rand-game-state [:shark :steady :impulsive] (* 25 (inc steps)) {:seed seed})
+               (inc steps))))))
+
+(deftest player-by-id-test
+  (let [state (c/init-game-state 3)]
+    (doseq [players [(:players state) (seq (:players state))]
+            :let    [state (assoc state :players players)]]
+      (is (= [["A" 0] ["B" 1] ["C" 2]]
+             (map (comp (juxt :id :player-index) #(u/player-by-id state %)) ["A" "B" "C"])))
+      (is (nil? (u/player-by-id state "D"))))))

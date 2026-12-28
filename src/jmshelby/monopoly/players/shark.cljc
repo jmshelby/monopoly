@@ -136,7 +136,7 @@
                      {:trade/to-player owner
                       :trade/asking    {:properties missing}
                       :trade/offering  offering}))))
-       (remove #(common/already-proposed? game-state player-id %))
+       (common/new-offers game-state player-id)
        first))
 
 ;; ======= Trades: answering ===================
@@ -165,7 +165,8 @@
 
 ;; ======= Turn ================================
 
-(defn- take-turn
+(defn- after-rolling
+  "What to do on our turn when we can't roll"
   [game-state player-id cash actions]
   (let [reserve-amt (reserve game-state player-id)
         monopolies  (monopoly-groups game-state player-id)
@@ -204,14 +205,12 @@
                            (sort-by (juxt #(if (monopolies (-> % :def :group-name)) 0 1)
                                           #(- (prop-value game-state player-id (-> % :def :name)))))
                            first))
-        offer       (when (and (:trade-proposal actions)
-                               (not (:roll actions)))
+        offer       (when (:trade-proposal actions)
                       (proposal game-state player-id cash))
         ;; Early on, get out and buy; once opponents have built, jail is a safe place
         leave-jail? (and (< (common/percent-props-owned game-state) 0.75)
                          (not (common/opponents-have-houses? game-state player-id)))]
     (cond
-      (:roll actions)                             {:action :roll}
       (and leave-jail? (:jail/bail-card actions)) {:action :jail/bail-card}
       (and leave-jail? (:jail/bail actions)
            (<= (+ 50 reserve-amt) cash))          {:action :jail/bail}
@@ -224,6 +223,13 @@
       unmortgage                                  {:action :unmortgage-property
                                                    :property-name (-> unmortgage :def :name)}
       :else                                       {:action :done})))
+
+(defn- take-turn
+  [game-state player-id cash actions]
+  ;; Rolling always comes first, so there's nothing to think about
+  (if (:roll actions)
+    {:action :roll}
+    (after-rolling game-state player-id cash actions)))
 
 (defn decide
   [game-state player-id method params]

@@ -1,7 +1,6 @@
 (ns jmshelby.monopoly.util
   (:require [clojure.set :as set]
-            [jmshelby.monopoly.rng :as rng]
-            #?(:clj [clojure.core.memoize :as memo])))
+            [jmshelby.monopoly.rng :as rng]))
 
 ;; ======= General =============================
 
@@ -37,6 +36,50 @@
   "Return a random dice roll of n # of dice"
   [n]
   (vec (repeatedly n #(inc (rng/rand-int 6)))))
+
+;; ======= Memoize =============================
+
+(defn- used-now
+  "Marks args as the last ones used, with their value"
+  [{:keys [clock] :as cache} args value]
+  (let [now (inc clock)]
+    (-> cache
+        (assoc :clock now)
+        (update :by-use dissoc (get-in cache [:entries args :used]))
+        (assoc-in [:by-use now] args)
+        (assoc-in [:entries args] {:value value :used now}))))
+
+(defn- drop-oldest
+  "Without the entry that wasn't used for the longest time, if there
+  are more than the limit"
+  [{:keys [entries by-use] :as cache} limit]
+  (if (< limit (count entries))
+    (let [[used args] (first by-use)]
+      (-> cache
+          (update :by-use dissoc used)
+          (update :entries dissoc args)))
+    cache))
+
+(defn memoize-lru
+  "Like memoize, but keeps at most limit results: the last ones used.
+  Works the same in Clojure and ClojureScript."
+  [f limit]
+  (let [cache  (atom {:clock   0             ; counts uses
+                      :entries {}            ; args -> {:value :used}
+                      :by-use  (sorted-map)  ; :used -> args
+                      })
+        ;; Often the same args many times in a row. Comparing them is
+        ;; faster than looking them up, which takes their hash.
+        latest (volatile! nil)]
+    (fn [& args]
+      (let [[latest-args latest-value :as found] @latest]
+        (if (and found (= args latest-args))
+          latest-value
+          (let [entry (get-in @cache [:entries args])
+                value (if entry (:value entry) (apply f args))]
+            (swap! cache #(-> % (used-now args value) (drop-oldest limit)))
+            (vreset! latest [args value])
+            value))))))
 
 ;; ======= Definition Derivations ==============
 
@@ -76,16 +119,24 @@
   to have a monopoly. "
   (memoize *street-group-counts))
 
-(defn jail-cell-index
-  "Given a board definition, return the ordinal
+(def group->names
+  "[Cached Version]
+  Given a board definition, return a map of property
+  group -> set of the property names in it."
+  (memoize
+   (fn [board]
+     (update-vals (group-by :group-name (:properties board))
+                  #(set (map :name %))))))
+
+(def jail-cell-index
+  "[Cached Version]
+  Given a board definition, return the ordinal
   index on the board of the \"jail\" type cell."
-  [board]
-  (->> board :cells
-       (map-indexed (fn [idx c]
-                      (assoc c :cell-index idx)))
-       (filter #(= :jail (:type %)))
-       first
-       :cell-index))
+  (memoize
+   (fn [board]
+     (->> board :cells
+          (keep-indexed (fn [idx c] (when (= :jail (:type c)) idx)))
+          first))))
 
 ;; ======= Board Logistics =====================
 
@@ -114,9 +165,11 @@
                                  "Appending a tx requires a map or collection of maps"
                                  {:type-given (type tx)})))))
              vec)]
-    ;; For now we have to ensure we are concat'ing a vector with a vector...
-    ;; TODO - Not sure where it's changing, is this fine to keep this way?
-    (update game-state :transactions (comp vec concat) prepped)))
+    ;; Adds to the vector that's there. Copying it would cost more with every
+    ;; transaction, and states couldn't share their history.
+    (update game-state :transactions
+            (fn [so-far]
+              (into (if (vector? so-far) so-far (vec so-far)) prepped)))))
 
 ;; ======= Player Management ===================
 
@@ -143,11 +196,12 @@
   "Given a game-state, return player with given ID.
   Includes the index of the player"
   [{:keys [players]} id]
-  (->> players
-       ;; Attach ordinal
-       (map-indexed (fn [idx p] (assoc p :player-index idx)))
-       (filter #(= id (:id %)))
-       first))
+  ;; Called all the time, so it only touches the player it's after
+  (reduce-kv (fn [_ idx player]
+               (when (= id (:id player))
+                 (reduced (assoc player :player-index idx))))
+             nil
+             (if (vector? players) players (vec players))))
 
 (defn other-players
   "Given a game-state and a player ID, return a collection
@@ -345,64 +399,64 @@
        (mapcat :properties)
        (map key) set))
 
-;; TODO - Is a better name owned-properties-details?
-;; TODO - this seems to be the most called, and most time spent of the functions ...
 (defn- *owned-property-details
-  "Given a game-state, return the set of owned property
+  "Given a board, and who owns what as [player-id properties] pairs,
+  see owned-property-details."
+  [board holdings]
+  (let [prop->def           (board-prop->def board)
+        street-group->count (street-group-counts board)
+        owned               (for [[player-id properties] holdings
+                                  [prop-name state]      properties]
+                              [prop-name (assoc state
+                                                :owner player-id
+                                                :def (prop->def prop-name))])
+        ;; How many each player owns, of a type and of a group in it
+        by-type             (fn [{:keys [owner def]}] [owner (:type def)])
+        by-group            (fn [{:keys [owner def]}] [owner (:type def) (:group-name def)])
+        type-counts         (frequencies (map (comp by-type second) owned))
+        group-counts        (frequencies (map (comp by-group second) owned))
+        details             (into {} owned)]
+    ;; Always in board order. Small maps keep the order they were
+    ;; built in, and players often take the first match, so equal
+    ;; states have to give the same order
+    (into {}
+          (keep (fn [{prop-name :name}]
+                  (when-let [deets (details prop-name)]
+                    (let [group-owned-count (group-counts (by-group deets))]
+                      [prop-name
+                       (assoc deets
+                              :type-owned-count (type-counts (by-type deets))
+                              :group-owned-count group-owned-count
+                              :group-monopoly?
+                              (= group-owned-count
+                                 ;; Number required for a monopoly, by this group
+                                 ;; TODO - this assumes that only one type of prop has a group name
+                                 (street-group->count (-> deets :def :group-name))))]))))
+          (:properties board))))
+
+(defn- cached-by-ownership
+  "A cached version of f, which gets a board, and who owns what as
+  [player-id properties] pairs. The result takes a game-state, and
+  optionally the players to look at. Most of what happens in a game
+  doesn't change who owns what, so the cache is used a lot."
+  [f]
+  (let [cached (memoize-lru f
+                            ;; A browser tab has much less memory
+                            #?(:clj 1000 :cljs 32))]
+    (fn
+      ([{:keys [board players]}]
+       (cached board (mapv (juxt :id :properties) players)))
+      ([{:keys [board]} players]
+       (cached board (mapv (juxt :id :properties) players))))))
+
+(def owned-property-details
+  "[Cached Version]
+  Given a game-state, return the set of owned property
   details as a map of prop ID -> owned state with attached:
     - owner ID
     - monopoly? (if a street type, does owner have a monopoly)
     - property details/definition"
-  ([game-state]
-   (*owned-property-details game-state
-                            (:players game-state)))
-  ([{:keys [board]}
-    players]
-   (let [;; Prep static aggs
-         street-group->count
-         (street-group-counts board)
-        ;; First pass, basic assembly of info
-         props (mapcat (fn [player]
-                         (map (fn [[prop-name owner-state]]
-                                [prop-name
-                                 (assoc owner-state
-                                        :owner (:id player)
-                                       ;; TODO - Performance: cache key by property names for this
-                                        :def (->> board :properties
-                                                  (filter #(= prop-name (:name %)))
-                                                  first))])
-                              (:properties player)))
-                       players)]
-    ;; Derive/Attach monopoly status to each street type
-     (->> props
-          (map (fn [[prop-name deets]]
-                 (let [type-owned        (->> props (map second)
-                                              (filter #(= (:owner %) (:owner deets)))
-                                              (map :def)
-                                              (filter #(= (:type %) (-> deets :def :type))))
-                       type-owned-count  (count type-owned)
-                       group-owned-count (->> type-owned
-                                              (filter #(= (:group-name %) (-> deets :def :group-name)))
-                                              count)]
-                   [prop-name
-                    (assoc deets
-                           :type-owned-count type-owned-count
-                           :group-owned-count group-owned-count
-                           :group-monopoly?
-                           (= group-owned-count
-                             ;; Number required for a monopoly, by this group
-                             ;; TODO - this assumes that only one type of prop has a group name
-                              (street-group->count (-> deets :def :group-name))))])))
-          (into {})))))
-
-#?(:clj
-   (def owned-property-details
-     ;; LRU cache with max 1000 entries to prevent memory leaks
-     (memo/lru *owned-property-details :lru/threshold 1000))
-   :cljs
-   (def owned-property-details
-     ;; Basic memoization for ClojureScript
-     (memoize *owned-property-details)))
+  (cached-by-ownership *owned-property-details))
 
 (defn player-property-sell-worth
   "Given a game-state, and a player ID, calculate and return the player's \"sell worth\" as a cash integer.
@@ -448,9 +502,7 @@
   NOTE - This does not handle correct mortgaged property rules yet"
   [game-state property & {:keys [tx-context] :or {tx-context {:reason :property-declined}}}]
   (let [;; Get property definition from board
-        property-def (->> game-state :board :properties
-                          (filter #(= property (:name %)))
-                          first)
+        property-def (get (board-prop->def (:board game-state)) property)
         ;; Establish random player call ordering (include ALL players, even the one who declined)
         current-player-id (get-in game-state [:current-turn :player])
         auction-players (->> game-state :players
@@ -627,9 +679,7 @@
         owned          (owned-property-details game-state)
         ;; Get the definition of the current cell *if* it's a property
         property       (and (-> current-cell :type (= :property))
-                            (->> board :properties
-                                 (filter #(= (:name %) (:name current-cell)))
-                                 first))]
+                            (get (board-prop->def board) (:name current-cell)))]
 
     ;; Make sure this is a property
     (when-not property
@@ -734,9 +784,7 @@
         ;; Get the definition of the current cell *if* it's a property
         current-cell   (get-in board [:cells cell-residency])
         on-prop        (and (-> current-cell :type (= :property))
-                            (->> board :properties
-                                 (filter #(= (:name %) (:name current-cell)))
-                                 first))
+                            (get (board-prop->def board) (:name current-cell)))
         owned-props    (owned-property-details game-state)
         owned-prop     (get owned-props (:name on-prop))]
     ;; Only return if rent is actually owed
@@ -756,26 +804,30 @@
 
 ;; ----- Building Inventory Management ---------
 
-(defn houses-in-play
-  "Given a game-state, count total houses currently on properties"
-  [game-state]
-  (->> game-state
-       :players
-       (mapcat :properties)
-       (map second)
-       (filter #(< (:house-count % 0) 5)) ; Houses (not hotels)
-       (map :house-count)
-       (apply +)))
+(defn- house-counts
+  "The house count of every property that's owned"
+  [holdings]
+  (for [[_ properties] holdings
+        [_ state]      properties]
+    (:house-count state 0)))
 
-(defn hotels-in-play
-  "Given a game-state, count total hotels currently on properties"
-  [game-state]
-  (->> game-state
-       :players
-       (mapcat :properties)
-       (map second)
-       (filter #(= (:house-count % 0) 5)) ; Hotels (5 houses = hotel)
-       count))
+(def houses-in-play
+  "[Cached Version]
+  Given a game-state, count total houses currently on properties"
+  (cached-by-ownership
+   (fn [_board holdings]
+     (->> (house-counts holdings)
+          (filter #(< % 5)) ; Houses (not hotels)
+          (apply +)))))
+
+(def hotels-in-play
+  "[Cached Version]
+  Given a game-state, count total hotels currently on properties"
+  (cached-by-ownership
+   (fn [_board holdings]
+     (->> (house-counts holdings)
+          (filter #(= % 5)) ; Hotels (5 houses = hotel)
+          count))))
 
 (defn houses-available
   "Return number of houses available from bank inventory"
@@ -873,6 +925,21 @@
                  (-> deets :def :name)
                  (-> deets :def :house-price)])))))
 
+(def ^:private player->house-purchases
+  "[Cached Version]
+  Given a game-state, a map of player ID -> what
+  potential-house-purchases gives for their properties"
+  (cached-by-ownership
+   (fn [board holdings]
+     (update-vals (group-by :owner (vals (*owned-property-details board holdings)))
+                  (comp vec potential-house-purchases)))))
+
+(defn house-purchases
+  "Every house the player could add under the even-building rules,
+  as [group property price] tuples"
+  [game-state player-id]
+  (get (player->house-purchases game-state) player-id []))
+
 (defn can-buy-house?
   "Given a game-state, return wether or not the
   current player is in the position to buy a house or not [bool].
@@ -884,11 +951,7 @@
   ([game-state]
    (let [{player-id :id
           cash      :cash} (current-player game-state)
-         potential         (->> game-state
-                                owned-property-details
-                                (map second)
-                                (filter #(= player-id (:owner %)))
-                                potential-house-purchases)
+         potential         (house-purchases game-state player-id)
          cheapest          (->> potential
                                 (sort-by #(nth % 2))
                                 first)]
@@ -902,11 +965,7 @@
   ([game-state prop-name]
    (let [{player-id :id
           cash      :cash} (current-player game-state)
-         potential         (->> game-state
-                                owned-property-details
-                                (map second)
-                                (filter #(= player-id (:owner %)))
-                                potential-house-purchases)
+         potential         (house-purchases game-state player-id)
          single-prop       (->> potential
                                 (filter #(= prop-name (second %)))
                                 first)]
@@ -1054,9 +1113,7 @@
   (let [{player-id :id
          pidx      :player-index} player
         ;; Get property definition
-        property       (->> game-state :board :properties
-                            (filter #(= property-name (:name %)))
-                            first)
+        property       (get (board-prop->def (:board game-state)) property-name)
         mortgage-price (:mortgage property)
         prop-state     (get-in player [:properties property-name])]
 
@@ -1115,9 +1172,7 @@
   (let [{player-id :id
          pidx      :player-index} player
         ;; Get property definition
-        property       (->> game-state :board :properties
-                            (filter #(= property-name (:name %)))
-                            first)
+        property       (get (board-prop->def (:board game-state)) property-name)
         unmortgage-price (unmortgage-cost (:mortgage property))
         prop-state       (get-in player [:properties property-name])]
 
@@ -1162,9 +1217,11 @@
 
 (defn can-sell-any-house?
   "Check if current player can sell any house on any of their properties."
-  [game-state player]
-  (->> player :properties keys
-       (some #(first (can-sell-house? game-state player %)))
+  [_game-state player]
+  ;; Any house will do: the property with the most houses in its
+  ;; group can always sell one (see can-sell-house?)
+  (->> player :properties vals
+       (some #(pos? (:house-count % 0)))
        boolean))
 
 (defn can-mortgage-any-property?
@@ -1184,9 +1241,7 @@
                              (map first))]
     (->> mortgaged-props
          (some (fn [prop-name]
-                 (let [property (->> game-state :board :properties
-                                     (filter #(= prop-name (:name %)))
-                                     first)
+                 (let [property (get (board-prop->def (:board game-state)) prop-name)
                        cost     (unmortgage-cost (:mortgage property))]
                    (>= (:cash player) cost))))
          boolean)))

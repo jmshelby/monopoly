@@ -1,6 +1,7 @@
 (ns jmshelby.monopoly.players.steady
   (:require [clojure.set :as set]
-            [jmshelby.monopoly.util :as util]))
+            [jmshelby.monopoly.util :as util]
+            [jmshelby.monopoly.players.common :as common]))
 
 ;; Right now, just the fn/methods that act as a player logic "function"
 
@@ -70,12 +71,7 @@
   (let [player-id    (:id player)
         group->count (util/street-group-counts (:board game-state))
         ;; Map group name -> set of prop names
-        group->names (->> game-state :board
-                          :properties
-                          (filter #(= :street (:type %)))
-                          (group-by :group-name)
-                          (map (fn [[k coll]] [k (->> coll (map :name) set)]))
-                          (into {}))
+        group->names (util/group->names (:board game-state))
         owned-props  (util/owned-property-details game-state)
         taken-props  (->> owned-props
                           (remove #(= player-id (:owner %)))
@@ -188,19 +184,9 @@
                        ;; Only one target property we're going after
                        :trade/asking    {:properties #{(-> target-prop :def :name)}}
                        ;; Only offering set of properties
-                       :trade/offering  {:properties (set (map (comp :name :def) sacrifice))}}
-
-                ;; Make sure we haven't offered this before
-                prospective-tx {:type     :trade
-                                :status   :proposal
-                                :to       (:trade/to-player offer)
-                                :from     (:id player)
-                                :asking   (:trade/asking offer)
-                                :offering (:trade/offering offer)}]
-            ;; Should we return this proposal?
-            ;;  - should just be a set intersection, between transactions and assembled proposal
-            (when-not ((set (:transactions game-state))
-                       prospective-tx)
+                       :trade/offering  {:properties (set (map (comp :name :def) sacrifice))}}]
+            ;; Make sure we haven't offered this before
+            (when-not (common/already-proposed? game-state (:id player) offer)
               offer)))))))
 
 ;; TODO - multimethods..
@@ -318,6 +304,9 @@
                                          (filter #(= :mortgaged (:status %)))
                                          (filter #(>= cash (util/unmortgage-cost (-> % :def :mortgage))))
                                          (sort-by #(-> % :def :mortgage))))
+            ;; Only worked out if we get to the point of making one
+            offer (delay (when (-> params :actions-available :trade-proposal)
+                           (proposal? game-state player)))
             ;; Pre-compute properties that we could mortgage, if needed
             ;; NOTE - commenting this out now, need to determine if it's necessary
             ;; mortgage-candidates (when (-> params :actions-available :mortgage-property)
@@ -340,10 +329,7 @@
           {:action :roll}
 
           ;; Check to see if we can AND should make an offer
-          ;; TODO - This could return random results and should
-          ;;        be called only once per decision
-          (and (-> params :actions-available :trade-proposal)
-               (proposal? game-state player))
+          @offer
 
           ;; When we're ready to send a proposal
           ;; {:action                   :trade-proposal
@@ -363,8 +349,7 @@
           ;;                    :cards      #{}
           ;;                    :properties #{}}}
 
-          (into {:action :trade-proposal}
-                (proposal? game-state player))
+          (into {:action :trade-proposal} @offer)
 
           ;; OR, if we are in jail and have a free out card
           ;; THEN use it
